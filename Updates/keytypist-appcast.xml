@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.5.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.5.0</link><pubDate>Wed, 18 Nov 2026 17:46:22 GMT</pubDate><description>KeyWeave is now KeyTypist. This release renames the app and gives it its own identity and update feed.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.6.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.6.0</link><pubDate>Thu, 17 Dec 2026 13:23:06 GMT</pubDate><description>Word choices now show the whole word. At “Hello wor”, pressing 1 for “world” inserts just “ld”. The number stays out of your text.
+
+- Pausing after a space can bring up next words, even when you typed through part of an inline suggestion. Existing spaces and punctuation stay in place.
+- Press ⌃⌥Space for alternatives or select up to three words to request replacements. Moving the caret or changing fields cancels the old choice. Escape closes the list.
+- Settings → Text Tools lets you turn on automatic alternatives and selected-word suggestions separately. Both start off. Automatic suggestions stay quiet when there is little evidence for a useful word.
+- With screen context enabled, KeyTypist can retry a failed text recognition request on the same image and back off after repeated failures. Settings → Context shows the status and lets you retry.
+- Settings → Advanced shows local counts and wait times for word choices. These session counters contain no writing. Clear them any time or quit to reset them.
+
+Requires Apple Silicon and macOS 14 or later. Suggestions run on your Mac and require a local model. Word choices depend on the editor exposing its text and selection through Accessibility. Some rich-text fields and input methods may not support them.
+
+KeyTypist 2.5.0 users can update from About. KeyWeave 2.4.0 and earlier require a manual install of KeyTypist and new permission grants. KeyWeave data is not migrated.
+</description><sparkle:version>19</sparkle:version><sparkle:shortVersionString>2.6.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.6.0/KeyTypist-2.6.0-arm64.dmg" length="21770609" type="application/octet-stream" sparkle:edSignature="vxO8xOGeCLxJIvJO8tFdP2qz/aMOM9NE3BBnw0z63t3PClmw2BlK0fUZzdtdKZBo9Kbl3CmDUccr0G5x/dzMBw=="></enclosure></item><item><title>KeyTypist 2.5.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.5.0</link><pubDate>Wed, 18 Nov 2026 17:46:22 GMT</pubDate><description>KeyWeave is now KeyTypist. This release renames the app and gives it its own identity and update feed.
 
 - Renamed from KeyWeave: new app name, icons and bundle identifier (dev.anuhas.keytypist). The GitHub repository is now DevAnuhas/keytypist; old links redirect.
 - KeyTypist is a new app to macOS. Install it manually, then grant Accessibility, Input Monitoring and (if you use it) Screen Recording again.
@@ -10,6 +21,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 Requires Apple Silicon and macOS 14 or later. Complete Cotypist Pro/Labs parity is unfinished.
 </description><sparkle:version>18</sparkle:version><sparkle:shortVersionString>2.5.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.5.0/KeyTypist-2.5.0-arm64.dmg" length="21716118" type="application/octet-stream" sparkle:edSignature="JfzNX9AoCkCaNUwPz1sTFbL+Dc8ikG5rAtqk9tZWc9YKjascIaev/ZmPKDOX6YOLY8EscRkYrKgrQn7tYgNrBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: bAGt69S+dhxNF4TqM1TRh43SwtHBp6X2v8BVu1dmEOjKEEYa5ULehpmPs0itJvfPuQ/r1PtGEKtZCtGqND5TAw==
-length: 2209
+edSignature: Iicnsc+BannGTLnP/EdZ0UHheq2GkmtbLgc98MZKNHvpUOD9Xquh2XEo363gjSmZC5Ys/Q1fdROy4gRLjpG1Bw==
+length: 4369
 -->
