@@ -481,16 +481,20 @@ enum AccessibilityBridge {
         return textStyle(of: element, at: caret)
     }
 
-    private static func textStyle(of element: AXUIElement, at location: Int) -> TextStyle? {
-        guard location >= 0 else { return nil }
-        var cfRange = CFRange(location: location, length: 1)
+    static func attributedString(of element: AXUIElement, range: NSRange) -> NSAttributedString? {
+        guard range.location >= 0, range.length > 0 else { return nil }
+        var cfRange = CFRange(location: range.location, length: range.length)
         guard let rangeValue = AXValueCreate(.cfRange, &cfRange) else { return nil }
         var attrRef: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(
             element, kAXAttributedStringForRangeParameterizedAttribute as CFString,
-            rangeValue, &attrRef) == .success,
-            let attributed = attrRef as? NSAttributedString,
-            attributed.length > 0 else { return nil }
+            rangeValue, &attrRef) == .success else { return nil }
+        return attrRef as? NSAttributedString
+    }
+
+    private static func textStyle(of element: AXUIElement, at location: Int) -> TextStyle? {
+        guard let attributed = attributedString(of: element, range: NSRange(location: location, length: 1)),
+              attributed.length > 0 else { return nil }
         let attrs = attributed.attributes(at: attributed.length - 1, effectiveRange: nil)
         var color: NSColor?
         if let raw = attrs[NSAttributedString.Key("AXForegroundColor")],

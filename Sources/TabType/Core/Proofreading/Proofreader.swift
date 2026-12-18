@@ -39,14 +39,15 @@ struct Finding: Decodable, Equatable, Sendable {
 /// are saved between requests. Harper uses scalar offsets, converted in Rust.
 actor Proofreader {
     static let shared = Proofreader()
+    static let paragraphLimit = 1_200
 
     func check(_ input: PickerText, exceptions: Set<String>) async -> [Finding] {
         guard !Task.isCancelled, input.selected.isEmpty else { return [] }
-        let left = String(input.before.suffix(1201).reversed().prefix { !$0.isNewline }.reversed())
-        let right = input.after.prefix(1201).prefix { !$0.isNewline }
+        let left = String(input.before.suffix(Self.paragraphLimit + 1).reversed().prefix { !$0.isNewline }.reversed())
+        let right = input.after.prefix(Self.paragraphLimit + 1).prefix { !$0.isNewline }
         let paragraph = left + right
         let offset = input.range.location - left.utf16.count
-        guard (3...1200).contains(paragraph.utf16.count), Self.isProse(paragraph) else { return [] }
+        guard (3...Self.paragraphLimit).contains(paragraph.utf16.count), Self.isProse(paragraph) else { return [] }
 
         let bytes = Array(paragraph.utf8)
         guard let raw = bytes.withUnsafeBufferPointer({ kt_review($0.baseAddress, $0.count) }) else { return [] }

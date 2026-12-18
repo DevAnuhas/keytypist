@@ -1678,17 +1678,24 @@ final class Engine {
             let findings = await Proofreader.shared.check(target.input, exceptions: protected)
             guard !Task.isCancelled, self.privacyRevision == revision, self.pickerTarget == nil,
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else { return }
-            let items = findings.filter { issue in
+            let candidates = findings.filter { issue in
                 guard automatic else { return true }
                 if NSMaxRange(issue.range) == target.input.range.location,
                    target.input.before.last?.isLetter == true { return false }
                 return !self.ignoredIssues.contains(issue.dismissalKey)
             }
+            func unmarked(_ issues: [Finding]) -> [Finding] {
+                NativeProofreading.visible(issues, in: target.input.value, automatic: automatic) { range in
+                    AccessibilityBridge.attributedString(of: field, range: range)
+                }
+            }
+            var items = unmarked(candidates)
             guard !items.isEmpty || !automatic else { return }
             let frame = AccessibilityBridge.elementFrame(of: field)
             self.presentReview(items, target: target, index: automatic || items.isEmpty ? nil : 0,
                                automatic: automatic, revision: revision)
             // Some editors mutate the value or move the window without AX notifications.
+            var checkLateMarks = automatic
             while self.review.visible {
                 try? await Task.sleep(for: .milliseconds(items.isEmpty ? 1600 : 500))
                 guard !Task.isCancelled else { return }
@@ -1697,6 +1704,17 @@ final class Engine {
                     AccessibilityBridge.elementFrame(of: field) != frame {
                     self.cancelReview()
                     return
+                }
+                // Editors can publish marks after our initial pause. Recheck
+                // once and leave an open review card alone.
+                if checkLateMarks && !self.review.expanded {
+                    checkLateMarks = false
+                    let remaining = unmarked(items)
+                    guard !remaining.isEmpty else { self.cancelReview(); return }
+                    if remaining.count != items.count {
+                        items = remaining
+                        self.presentReview(items, target: target, index: nil, automatic: true, revision: revision)
+                    }
                 }
             }
         }
