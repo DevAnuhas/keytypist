@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.7.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.7.0</link><pubDate>Fri, 18 Dec 2026 08:41:41 GMT</pubDate><description sparkle:format="markdown">## Gentler autocorrect
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.8.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.8.0</link><pubDate>Fri, 18 Dec 2026 12:46:40 GMT</pubDate><description sparkle:format="markdown">## English proofreading
+
+- Press **⌃⌥P** to check the current paragraph on your Mac.
+- Press **Tab** to apply a change, **Shift + Tab** to browse, and **Esc** to close.
+- Turn on quiet underlines in **Settings → Text Tools**.
+
+## Less interruption
+
+- Click a word or press its number in the smaller suggestions strip.
+- **Fix typos automatically** is a single on/off switch again.</description><sparkle:version>22</sparkle:version><sparkle:shortVersionString>2.8.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.8.0/KeyTypist-2.8.0-arm64.dmg" length="29611330" type="application/octet-stream" sparkle:edSignature="U0COf2HXnqdyqgq3xSlM5uTV3wANWtS/pVd1yXFPDYrEL/nDLAGBFh0nES3LqnpCMNRxVGc9h6CpJHnvnRftAA=="></enclosure></item><item><title>KeyTypist 2.7.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.7.0</link><pubDate>Fri, 18 Dec 2026 08:41:41 GMT</pubDate><description sparkle:format="markdown">## Gentler autocorrect
 
 - KeyTypist checks macOS spelling and leaves names and acronyms alone.
 - Press **Backspace** right after a fix to restore your word for this session.
@@ -36,6 +45,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 Requires Apple Silicon and macOS 14 or later. Complete Cotypist Pro/Labs parity is unfinished.
 </description><sparkle:version>18</sparkle:version><sparkle:shortVersionString>2.5.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.5.0/KeyTypist-2.5.0-arm64.dmg" length="21716118" type="application/octet-stream" sparkle:edSignature="JfzNX9AoCkCaNUwPz1sTFbL+Dc8ikG5rAtqk9tZWc9YKjascIaev/ZmPKDOX6YOLY8EscRkYrKgrQn7tYgNrBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: lBuNXSnicnoR97dtNAWuAaNvmcNEGXu/XKHBcvhpmBCBaAkkJ36uya4bD73Tx2TDFOg5xQr0JkoctfJonLKACA==
-length: 5330
+edSignature: bSGx9pADCTGLjBHvtVEDTI3sseFGfRmrAoMpjXsM1JsPRxW0RG/U89NM90r5odSK1jpJprU7JrdbzI1RQqZpDA==
+length: 6441
 -->
