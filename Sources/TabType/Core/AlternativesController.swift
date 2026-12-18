@@ -10,6 +10,10 @@ final class AlternativesController {
     private var registered = Set<KeyBinding>()
     var updateKeys: (Set<KeyBinding>) -> Set<KeyBinding> = { _ in [] }
 
+    /// Return can cause the host to select text or publish the old value
+    /// again. Only a new user interaction makes those notifications useful.
+    var waitingForInput = false
+
     var isActive: Bool { !words.isEmpty }
     var line: String {
         words.enumerated().compactMap { index, word in
@@ -19,6 +23,7 @@ final class AlternativesController {
 
     /// Async sources append only. Never move a user's existing choice.
     func show(_ additions: [WordChoice], caretRect: CGRect?) {
+        guard !waitingForInput else { return }
         for word in additions where words.count < Self.digits.count {
             guard !word.insert.isEmpty, !word.title.isEmpty, word.title != "…",
                   !words.contains(where: { $0.title.lowercased() == word.title.lowercased() }) else { continue }

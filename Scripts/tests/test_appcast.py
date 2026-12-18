@@ -4,9 +4,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Scripts"))
+try:
+    import appcast
+finally:
+    sys.path.pop(0)
+
 SIGNATURE = base64.b64encode(bytes(64)).decode()
 
 
@@ -29,6 +36,27 @@ class AppcastTests(unittest.TestCase):
             path.write_text(data)
             return subprocess.run([sys.executable, str(ROOT / "Scripts/appcast.py"), "--validate-feed", str(path)],
                                   capture_output=True, text=True)
+
+    def test_popup_notes_preserve_markdown_bullets_and_special_characters(self):
+        markdown = "## Word choices\n\n- Press **Enter** to close.\n- Keep A & B and <text> intact."
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.md"
+            path.write_text(markdown + "\n", encoding="utf-8")
+            item = ET.Element("item")
+            appcast.add_release_notes(item, path)
+            description = ET.fromstring(ET.tostring(item)).find("description")
+            self.assertEqual(description.get(appcast.NS + "format"), "markdown")
+            self.assertEqual(description.text, markdown)
+            self.assertEqual(len(description), 0)
+
+    def test_omitted_or_blank_notes_do_not_add_an_empty_popup_section(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.md"
+            path.write_text(" \n\n")
+            for notes in (None, path):
+                item = ET.Element("item")
+                appcast.add_release_notes(item, notes)
+                self.assertIsNone(item.find("description"))
 
     def test_stable_fork_release_passes_metadata_validation(self):
         result = self.validate(feed())
@@ -58,11 +86,6 @@ class AppcastTests(unittest.TestCase):
                 self.assertIn("matching KeyTypist release DMG", result.stderr)
 
     def test_keytypist_uses_its_own_feed_path(self):
-        sys.path.insert(0, str(ROOT / "Scripts"))
-        try:
-            import appcast
-        finally:
-            sys.path.pop(0)
         self.assertEqual(appcast.FEED,
                          "https://raw.githubusercontent.com/DevAnuhas/keytypist/main/Updates/keytypist-appcast.xml")
         self.assertEqual(appcast.DEFAULT_OUTPUT, ROOT / "Updates/keytypist-appcast.xml")

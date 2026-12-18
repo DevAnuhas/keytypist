@@ -4,7 +4,7 @@ A free, local-first macOS writing assistant forked from [TabType](https://github
 
 ## Current state
 
-- KeyTypist `2.6.0` (build `19`) updates word alternatives, selection replacements and recovery from screen recognition failures. Both automatic word tools remain opt-in. KeyTypist 2.5.0 users can update in About. KeyWeave 2.4.0 and earlier stay on their frozen feed and need a manual install with new permissions. See [fork identity](docs/FORK-IDENTITY.md).
+- KeyTypist `2.6.1` (build `20`) keeps word choices closed after Return or keypad Enter and shows concise bullet points in the update window. Both automatic word tools remain opt-in. KeyTypist 2.5.0 and 2.6.0 users can update in About. KeyWeave 2.4.0 and earlier stay on their frozen feed and need a manual install with new permissions. See [fork identity](docs/FORK-IDENTITY.md).
 - The installed `2.2.1` launch and core suggestions were confirmed working by the user. Startup opens Setup, requires its own Accessibility grant, and loads only an installed local model; downloads remain explicit.
 - Optional services require their local controls; defaults remain off. App/domain exclusions and secure fields constrain acquisition, and consent changes invalidate in-flight/cached results. Sync cannot grant privacy consent from another Mac. Sparkle checks the KeyTypist-owned signed feed daily; installation requires user action. Remote catalog refresh and model-download resume remain disabled. Full Pro/Labs parity is unfinished.
 - Bundle/preferences ID `dev.anuhas.keytypist` and isolated storage, Keychain and iCloud namespaces stay unchanged. Never automatically access or migrate TabType/Cotypist data.

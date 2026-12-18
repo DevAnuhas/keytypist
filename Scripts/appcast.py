@@ -93,6 +93,16 @@ def run(arguments):
     return result.stdout.strip()
 
 
+def add_release_notes(item, notes):
+    """Use Sparkle's native Markdown renderer for headings and bullet lists."""
+    if notes is None:
+        return
+    require(notes.is_file(), "Release notes file is missing")
+    markdown = notes.read_text(encoding="utf-8-sig").strip()
+    if markdown:
+        ET.SubElement(item, "description", {NS + "format": "markdown"}).text = markdown
+
+
 def generate(args):
     sys.dont_write_bytecode = True
     require(args.output.resolve() != LEGACY_FEED.resolve(), "Updates/appcast.xml is the frozen KeyWeave feed; write the KeyTypist feed instead")
@@ -148,9 +158,7 @@ def generate(args):
     ET.SubElement(item, "title").text = f"KeyTypist {version}"
     ET.SubElement(item, "link").text = f"https://github.com/DevAnuhas/keytypist/releases/tag/v{version}"
     ET.SubElement(item, "pubDate").text = format_datetime(datetime.datetime.now(datetime.timezone.utc), usegmt=True)
-    if args.notes:
-        require(args.notes.is_file(), "Release notes file is missing")
-        ET.SubElement(item, "description").text = args.notes.read_text(encoding="utf-8")
+    add_release_notes(item, args.notes)
     for name, value in [("version", build), ("shortVersionString", version),
                         ("minimumSystemVersion", info.get("LSMinimumSystemVersion", "14.0")),
                         ("hardwareRequirements", "arm64")]:
@@ -184,7 +192,7 @@ def main():
     parser.add_argument("--validate-feed", type=Path, help="Validate feed metadata only; no keychain or platform operations")
     parser.add_argument("--app", type=Path)
     parser.add_argument("--archive", type=Path)
-    parser.add_argument("--notes", type=Path)
+    parser.add_argument("--notes", type=Path, help="Markdown file for the in-app update popup")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
     if args.validate_feed:

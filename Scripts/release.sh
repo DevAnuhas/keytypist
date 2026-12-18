@@ -10,6 +10,7 @@ Build/sign the arm64 app, notarize/staple it, create ZIP/DMG, notarize/staple th
 DMG, calculate final checksums and generate the signed update feed. The KeyTypist
 Sparkle signing key must already exist in the login Keychain. Receipts stay outside git. A timeout stops
 the pipeline; use the printed notarize.sh --resume command, then package.sh.
+Optionally set RELEASE_NOTES_FILE to a short Markdown file with bullets for the update popup.
 This does not install, launch, tag, push or publish anything to GitHub.
 USAGE
     exit 0
