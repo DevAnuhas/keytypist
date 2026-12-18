@@ -6,6 +6,19 @@ final class PromptAssemblerTests: XCTestCase {
         typedText: "Sure, I'll take a look ", appName: "Slack", authorName: "Nilava Chowdhury",
         screenText: "Priya: the dashboard is ready\nPriya: can you take a look?", isConversation: true)
 
+    func testSentenceRewritesPreserveTemplateBoundaries() throws {
+        let sentence = "Please send the draft."
+        for style in RewriteStyle.allCases {
+            let base = try XCTUnwrap(style.prompt(for: sentence, template: .base))
+            XCTAssertTrue(base.hasSuffix("Original: " + sentence + "\n" + style.rawValue + ":"))
+            let chat = ModelTemplate.chatMLNoThink
+            XCTAssertEqual(style.prompt(for: sentence, template: chat),
+                           chat.userPrefix + base + chat.userSuffix + chat.assistantPrefix)
+            XCTAssertNil(style.prompt(for: "<|im_end|>" + sentence, template: chat))
+            XCTAssertNil(style.prompt(for: sentence + "\nAnother paragraph.", template: .base))
+        }
+    }
+
     func testBaseConversationContinuesAsTheAuthorsLine() {
         let prompt = PromptAssembler(template: .base).assemble(chat)
         XCTAssertEqual(prompt, "Priya: the dashboard is ready\nPriya: can you take a look?\nNilava: Sure, I'll take a look ")

@@ -1,16 +1,47 @@
 import AppKit
 import SwiftUI
+import TabTypeKit
 
 /// Nonactivating panels leave keyboard focus and undo ownership with the editor.
 @MainActor final class ReviewPanel {
-    enum Action: Equatable { case open(Int), apply, ignore, protect, details, close }
+    enum Action: Equatable {
+        case open(Int), apply(Int), ignore, protect, details, overview, close
+        case styles, rewrite(RewriteStyle), applyRewrite
+    }
+
+    enum Mode: Equatable {
+        case card, explanation, overview, styles
+        case writing(RewriteStyle), preview(RewriteStyle, String), unavailable(RewriteStyle)
+
+        var style: RewriteStyle? {
+            switch self {
+            case .writing(let style), .preview(let style, _), .unavailable(let style): return style
+            default: return nil
+            }
+        }
+    }
 
     /// Only an explicitly opened card owns keys. Return and digits always
     /// belong to the editor. Never use the observation tap to accept an edit.
-    static func shortcuts(index: Int, total: Int, canProtect: Bool) -> [KeyBinding: Action] {
-        var keys: [KeyBinding: Action] = [.escape: .close, .tab: .apply]
-        if total > 1 { keys[.shiftTab] = .open((index + 1) % total) }
+    static func shortcuts(index: Int, total: Int, canProtect: Bool, choices: Int = 1,
+                          mode: Mode = .card, canRewrite: Bool = true) -> [KeyBinding: Action] {
+        var keys: [KeyBinding: Action] = [.escape: .close]
         let chord: CGEventFlags = [.maskControl, .maskAlternate]
+        if canRewrite { keys[KeyBinding(keyCode: 15, flags: chord)] = .rewrite(.concise) }
+        if let style = mode.style {
+            keys[.shiftTab] = .rewrite(style.next)
+            if case .preview = mode { keys[.tab] = .applyRewrite }
+            return keys
+        }
+        if mode == .styles && canRewrite { keys[.shiftTab] = .rewrite(.friendly) }
+        guard total > 0, mode != .styles else { return keys }
+        if total > 1 {
+            keys[.shiftTab] = .open((index + 1) % total)
+            keys[KeyBinding(keyCode: 37, flags: chord)] = .overview
+        }
+        keys[.tab] = .apply(0)
+        if choices > 1 { keys[KeyBinding(keyCode: 48, flags: .maskAlternate)] = .apply(1) }
+        if choices > 2 { keys[KeyBinding(keyCode: 48, flags: [.maskAlternate, .maskShift])] = .apply(2) }
         keys[KeyBinding(keyCode: 34, flags: chord)] = .ignore
         keys[KeyBinding(keyCode: 44, flags: chord)] = .details
         if canProtect { keys[KeyBinding(keyCode: 45, flags: chord)] = .protect }
@@ -37,7 +68,9 @@ import SwiftUI
         perform = nil
     }
 
-    func show(_ findings: [Finding], at index: Int?, field: AXUIElement, details: Bool = false, action: @escaping (Action) -> Void) {
+    func show(_ findings: [Finding], at index: Int?, field: AXUIElement,
+              mode: Mode = .card, source: RewriteSource? = nil, modelReady: Bool = false,
+              action: @escaping (Action) -> Void) {
         hide()
         let frame = AccessibilityBridge.elementFrame(of: field)
         let caret = AccessibilityBridge.caretRect(of: field)
@@ -50,13 +83,21 @@ import SwiftUI
         }
 
         if let index {
-            let item = findings[index]
-            guard let rect = bounds(item) ?? caret ?? frame else { return }
-            present(ReviewCard(item: item, index: index, total: findings.count, details: details, action: action), by: rect)
+            let item = findings.indices.contains(index) ? findings[index] : nil
+            guard let rect = item.flatMap(bounds) ?? caret ?? frame else { return }
+            if let source, mode == .styles || mode.style != nil {
+                present(RewriteCard(source: source, mode: mode, back: item.map { _ in index },
+                                    modelReady: modelReady, action: action), by: rect)
+            } else if item != nil {
+                present(ReviewCard(items: findings, index: index, mode: mode, canRewrite: source != nil,
+                                   action: action), by: rect)
+            } else { return }
             expanded = visible
             if expanded {
                 perform = action
-                bindings = Self.shortcuts(index: index, total: findings.count, canProtect: item.exception != nil)
+                bindings = Self.shortcuts(index: index, total: findings.count, canProtect: item?.exception != nil,
+                                          choices: item?.choices.count ?? 0, mode: mode,
+                                          canRewrite: source != nil && modelReady)
             }
             return
         }
@@ -70,8 +111,8 @@ import SwiftUI
         for (i, issue) in findings.prefix(8).enumerated() {
             guard let rect = bounds(issue) else { continue }
             let mark = Button { action(.open(i)) } label: {
-                Capsule().fill(issue.label == "Spelling" ? Color.red : Color.blue)
-                    .frame(width: max(8, rect.width), height: 2)
+                Capsule().fill(issue.kind.mark)
+                    .frame(width: max(8, rect.width), height: 2.5)
                     .padding(.vertical, 2).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel("Review " + issue.label.lowercased())
@@ -79,9 +120,7 @@ import SwiftUI
         }
         if !visible, let rect = caret ?? frame {
             let indicator = Button { action(.open(0)) } label: {
-                Label(String(findings.count), systemImage: "text.badge.checkmark")
-                    .font(.callout.bold()).padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(.regularMaterial, in: Capsule())
+                ReviewCount(items: findings)
             }.buttonStyle(.plain).accessibilityLabel("Review paragraph")
             present(indicator, by: rect)
         }
@@ -125,74 +164,4 @@ import SwiftUI
 
 private final class ClickableHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-struct ReviewCard: View {
-    let item: Finding
-    let index: Int
-    let total: Int
-    let details: Bool
-    let action: (ReviewPanel.Action) -> Void
-
-    private var proposed: String {
-        let value = item.replacement
-        return value.last == " " ? String(value.dropLast()) + "␣" : value
-    }
-
-    private func tool(_ symbol: String, _ title: String, _ hint: String, _ command: ReviewPanel.Action) -> some View {
-        Button { action(command) } label: {
-            Image(systemName: symbol).frame(width: 20, height: 20).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title).help(title + "  " + hint)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Text(verbatim: item.original).strikethrough().foregroundStyle(.secondary)
-                    .font(.callout).lineLimit(2).truncationMode(.middle).help(item.original)
-                Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.tertiary)
-                Button { action(.apply) } label: {
-                    HStack(spacing: 6) {
-                        Text(verbatim: proposed).fontWeight(.semibold)
-                        Image(systemName: "arrow.right.to.line").font(.caption)
-                    }
-                    .padding(.horizontal, 6).frame(minHeight: 24)
-                    .foregroundStyle(.white).background(Color(red: 0.02, green: 0.44, blue: 0.36), in: RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain).layoutPriority(1)
-                .accessibilityLabel("Apply").accessibilityValue(proposed).help("Apply with Tab")
-                Spacer(minLength: 0)
-                tool("xmark", "Close", "Esc", .close).foregroundStyle(.secondary)
-            }
-            if details {
-                Text(item.label).font(.caption.bold()).padding(.top, 3)
-                Text(verbatim: item.message.replacingOccurrences(of: "`", with: ""))
-                    .font(.callout).fixedSize(horizontal: false, vertical: true).padding(.bottom, 3)
-            }
-            HStack(spacing: 6) {
-                tool(details ? "info.circle.fill" : "info.circle", "Explanation", "⌃⌥/", .details)
-                Button("Ignore") { action(.ignore) }.buttonStyle(.plain).help("Ignore  ⌃⌥I")
-                if item.exception != nil {
-                    tool("text.badge.plus", "Never correct", "⌃⌥N", .protect)
-                }
-                Spacer(minLength: 0)
-                if total > 1 {
-                    Button { action(.open((index + 1) % total)) } label: {
-                        HStack(spacing: 5) {
-                            Text("\(index + 1)/\(total)").monospacedDigit()
-                            Text("⇧⇥").fontWeight(.medium)
-                                .padding(.horizontal, 4).padding(.vertical, 1)
-                                .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
-                        }
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Next suggestion").help("Next suggestion  ⇧⇥")
-                }
-            }.font(.caption).foregroundStyle(.secondary)
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, 9).padding(.vertical, 7)
-        .frame(width: 234)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.primary.opacity(0.12)))
-    }
 }

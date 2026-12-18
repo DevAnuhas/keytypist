@@ -60,10 +60,12 @@ struct CheckedEdit {
 }
 
 extension CheckedEdit {
-    init?(input: PickerText, finding: Finding) {
+    init?(input: PickerText, finding: Finding, option: Int = 0) {
         let range = finding.range
         let caret = input.range.location
-        let replacement = finding.replacement
+        let choices = finding.choices
+        guard choices.indices.contains(option) else { return nil }
+        let replacement = choices[option]
         guard input.selected.isEmpty, range.location >= 0, range.length > 0,
               range.location <= input.value.utf16.count, range.length <= input.value.utf16.count - range.location,
               let span = Range(range, in: input.value), input.value[span] == finding.original,
@@ -103,48 +105,93 @@ extension CheckedEdit {
         }
         let source = CGEventSource(stateID: .combinedSessionState)
         let units = Array(replacement.utf16)
-        guard units.count <= 20,
+        guard !units.isEmpty, units.count <= RewriteSource.limit,
               let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false),
-              let selection = PickerText(input.value, range: range),
-              !Task.isCancelled, read() == input, select(range) else { return false }
+              let selection = PickerText(input.value, range: range) else { return false }
+        for event in [down, up] {
+            event.flags = []
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            event.setIntegerValueField(.eventSourceUserData, value: TextInserter.injectedMarker)
+            // Verify long sentence payloads before touching the editor's selection.
+            // Never split an accepted rewrite into partially applied keystrokes.
+            if units.count > 20 {
+                var buffer = [UInt16](repeating: 0, count: units.count)
+                var count = 0
+                event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &count,
+                                               unicodeString: &buffer)
+                guard count == units.count, buffer == units else { return false }
+            }
+        }
+        guard !Task.isCancelled, read() == input, select(range) else { return false }
 
-        // Only collapse our own selection if the text is still untouched.
-        defer {
+        // Roll back our own selection only BEFORE delivery. After posting,
+        // Chromium can still report the old value and selection while the
+        // editor is processing the key. Restoring input.range then would
+        // clobber the caret after the text changes.
+        for _ in 0..<4 {
+            if AccessibilityBridge.selectedRange(of: field) != input.range { break }
+            try? await Task.sleep(for: .milliseconds(3))
+        }
+        guard !Task.isCancelled, read() == selection else {
             if AccessibilityBridge.selectedRange(of: field) == range,
                !AccessibilityBridge.isSecureField(field), !AccessibilityBridge.isCredentialField(field),
                AccessibilityBridge.stringValue(of: field) == input.value {
                 _ = select(input.range)
             }
+            return false
         }
-        for _ in 0..<4 {
-            if AccessibilityBridge.selectedRange(of: field) != input.range { break }
-            try? await Task.sleep(for: .milliseconds(3))
-        }
-        guard !Task.isCancelled, read() == selection else { return false }
-        for event in [down, up] {
-            event.flags = []
-            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-            event.setIntegerValueField(.eventSourceUserData, value: TextInserter.injectedMarker)
-            event.postToPid(target.pid)
-        }
-        let insertionEnd = NSRange(location: range.location + units.count, length: 0)
+        down.postToPid(target.pid)
+        up.postToPid(target.pid)
+
+        var state = Readback.pending
         for delay in [8, 16, 32, 64] {
             try? await Task.sleep(for: .milliseconds(delay))
             guard !Task.isCancelled, let current = read() else { return false }
-            if current == result { return true }
-            if current.value == result.value, current.range == insertionEnd {
-                guard select(result.range) else { return false }
-                for delay in [0, 8, 16, 32] {
-                    try? await Task.sleep(for: .milliseconds(delay))
-                    guard !Task.isCancelled, let now = read() else { return false }
-                    if now == result { return true }
-                    if now != current { return false }
-                }
-                return false
+            state = readback(current)
+            if state != .pending { break }
+        }
+        // If an edit in the middle is still pending, wait for the editor's
+        // actual publication. A new key, click or focus change cancels the
+        // owning review task. Never post another edit or guess an offset.
+        if state == .pending, result.range != insertionEnd {
+            let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            guard let observer = AXFieldObserver(pid: target.pid, element: field, handler: {
+                continuation.yield()
+            }) else { return false }
+            defer { continuation.finish(); withExtendedLifetime(observer) {} }
+            continuation.yield() // Cover publication during observer setup.
+            for await _ in events {
+                guard !Task.isCancelled, let current = read() else { return false }
+                state = readback(current)
+                if state != .pending { break }
             }
-            if current != selection { return false }
+        }
+        guard !Task.isCancelled else { return false }
+        if state == .accepted { return true }
+        guard state == .restoreCaret, select(result.range) else { return false }
+        for delay in [0, 8, 16, 32] {
+            try? await Task.sleep(for: .milliseconds(delay))
+            guard !Task.isCancelled, let now = read() else { return false }
+            switch readback(now) {
+            case .accepted: return true
+            case .restoreCaret: continue
+            case .pending, .stale: return false
+            }
         }
         return false
+    }
+
+    enum Readback { case pending, accepted, restoreCaret, stale }
+
+    private var insertionEnd: NSRange {
+        NSRange(location: range.location + replacement.utf16.count, length: 0)
+    }
+
+    func readback(_ current: PickerText) -> Readback {
+        if current.value == input.value && current.range == range { return .pending }
+        guard current.value == result.value else { return .stale }
+        if current.range == result.range { return .accepted }
+        return current.range == insertionEnd ? .restoreCaret : .stale
     }
 }
