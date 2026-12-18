@@ -73,21 +73,12 @@ struct TextToolsPane: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Autocorrect") {
-                Picker("Spelling", selection: $settings.autocorrectMode) {
-                    Text("Off").tag(AutocorrectMode.off)
-                    Text("Suggest only").tag(AutocorrectMode.suggest)
-                    Text("Fix obvious typos").tag(AutocorrectMode.automatic)
-                }
-                .onChange(of: settings.autocorrectMode) { _, mode in
-                    if mode != .off { SpellChecker.shared.loadIfNeeded(language: settings.autocorrectLanguage) }
-                }
-                if settings.autocorrectMode == .automatic {
-                    Text("Fixes clear typos after a space. Press Backspace right away to restore your spelling and keep it for this session.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else if settings.autocorrectMode == .suggest {
-                    Text("Press the displayed number to apply a spelling suggestion. Press Escape or keep typing to ignore it.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Toggle("Fix typos automatically", isOn: $settings.autocorrectEnabled)
+                    .onChange(of: settings.autocorrectEnabled) { _, on in
+                        if on { SpellChecker.shared.loadIfNeeded(language: settings.autocorrectLanguage) }
+                    }
+                Text("Fixes clear typos after a space. Press Backspace right away to restore your spelling for this session.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Picker("Language", selection: $settings.autocorrectLanguage) {
                     Section("Western") {
                         ForEach(["en", "es", "fr", "de", "it", "pt"], id: \.self) {

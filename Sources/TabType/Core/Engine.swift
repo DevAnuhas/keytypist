@@ -574,7 +574,6 @@ final class Engine {
         pickerTask?.cancel()
         pickerTask = nil
         pickerTarget = nil
-        spellingChoice = nil
         alternatives.hide()
         pickerNotice.hide()
     }
@@ -945,10 +944,9 @@ final class Engine {
                 self?.cancelPicker()
                 self?.observedSelection = nil
             }
-        spellingSettings = settings.$autocorrectMode.combineLatest(settings.$autocorrectLanguage, settings.$spellingExceptions)
+        spellingSettings = settings.$autocorrectEnabled.combineLatest(settings.$autocorrectLanguage, settings.$spellingExceptions)
             .dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.cancelSpelling()
-                if self?.spellingChoice != nil { self?.cancelPicker() }
             }
         accessory.onClick = {
             NotificationCenter.default.post(name: .tabTypeOpenSettings, object: nil)
@@ -1095,19 +1093,7 @@ final class Engine {
             }
             lastPickerPress = PickerPress(binding: AlternativesController.digits[choice.slot - 1],
                                           handledAt: DispatchTime.now().uptimeNanoseconds)
-            if let spelling = spellingChoice {
-                guard spelling.revision == privacyRevision, spelling.language == settings.autocorrectLanguage,
-                      !protectsSpelling(spelling.edit.original) else { cancelPicker(); return .passthrough }
-                clearSuggestion()
-                spellingTask = Task { [weak self] in
-                    guard let self, !Task.isCancelled, self.privacyRevision == spelling.revision,
-                          self.settings.autocorrectLanguage == spelling.language,
-                          !self.protectsSpelling(spelling.edit.original) else { return }
-                    await self.applySpelling(spelling.edit, to: target, mode: .suggest)
-                }
-            } else {
-                acceptChoice(choice.word, slot: choice.slot, target: target)
-            }
+            acceptChoice(choice.word, slot: choice.slot, target: target)
             return .swallow
         }
         let submitting = !hotKey && Self.isReturn(keyCode)
@@ -1304,7 +1290,7 @@ final class Engine {
                     clearSuggestion()
                     return
                 }
-                if settings.autocorrectMode.overridden(by: policy.autocorrectOverride) != .off {
+                if policy.autocorrectOverride ?? settings.autocorrectEnabled {
                     scheduleSpelling(in: spellingField, undo: undo)
                 }
             }
@@ -1622,7 +1608,6 @@ final class Engine {
     }
     private var spellingGeneration = 0
     private var spellingTask: Task<Void, Never>?
-    private var spellingChoice: PendingSpelling?
     private var spellingUndo: PendingSpelling?
     private var rejectedSpellings = Set<String>()
     private var spellingSettings: AnyCancellable?
@@ -1655,45 +1640,33 @@ final class Engine {
             try? await Task.sleep(for: .milliseconds(undo == nil ? 80 : 25))
             guard let self, !Task.isCancelled, self.privacyRevision == revision,
                   let (target, policy) = self.pickerField(automatic: false),
-                  CFEqual(element, target.element), !policy.terminalAgentOnly else { return }
-            let mode = self.settings.autocorrectMode.overridden(by: policy.autocorrectOverride)
-            guard mode != .off else { return }
+                  CFEqual(element, target.element), !policy.terminalAgentOnly,
+                  policy.autocorrectOverride ?? self.settings.autocorrectEnabled else { return }
             if let undo {
                 guard undo.revision == revision, undo.language == language,
                       target.sameDestination(as: undo.target), let edit = undo.edit.undo(target.input) else { return }
-                if await self.applySpelling(edit, to: target, mode: mode) {
+                if await self.applySpelling(edit, to: target) {
                     self.rejectedSpellings.insert(undo.edit.original)
                 }
                 return
             }
             guard let word, target.input.selected.isEmpty, target.input.after.isEmpty,
                   SpellingPolicy.token(before: target.input.before) == word,
-                  let fix = await SpellChecker.shared.correction(word, language: language, mode: mode),
+                  let fix = await SpellChecker.shared.correction(word, language: language),
                   !Task.isCancelled, self.privacyRevision == revision, self.settings.autocorrectLanguage == language,
                   !self.protectsSpelling(word), self.pickerTarget == nil,
                   let (now, currentPolicy) = self.pickerField(automatic: false), now == target,
-                  self.settings.autocorrectMode.overridden(by: currentPolicy.autocorrectOverride) == mode,
+                  currentPolicy.autocorrectOverride ?? self.settings.autocorrectEnabled,
                   let edit = SpellingEdit(input: target.input, word: word, fix: fix) else { return }
-            let pending = PendingSpelling(target: target, edit: edit, revision: revision, language: language)
-            if mode == .suggest {
-                self.clearSuggestion()
-                self.pickerAutomatic = false
-                self.pickerTarget = target
-                self.spellingChoice = pending
-                self.observeFocusedField()
-                self.alternatives.show([WordChoice(title: "Change to " + fix, insert: fix)],
-                                       caretRect: AccessibilityBridge.caretRect(of: element))
-                if !self.alternatives.isActive { self.cancelPicker() }
-            } else if await self.applySpelling(edit, to: target, mode: mode) {
-                self.spellingUndo = pending
+            if await self.applySpelling(edit, to: target) {
+                self.spellingUndo = PendingSpelling(target: target, edit: edit, revision: revision, language: language)
                 try? await Task.sleep(for: .seconds(4))
                 if !Task.isCancelled { self.spellingUndo = nil }
             }
         }
     }
 
-    @discardableResult
-    private func applySpelling(_ edit: SpellingEdit, to target: PickerTarget, mode: AutocorrectMode) async -> Bool {
+    private func applySpelling(_ edit: SpellingEdit, to target: PickerTarget) async -> Bool {
         clearSuggestion()
         dropPendingEdits()
         lastPredictedPrompt = ""
@@ -1701,7 +1674,7 @@ final class Engine {
         let confirmed = await edit.apply(to: target) {
             guard self.privacyRevision == revision, let (now, policy) = self.pickerField(automatic: false),
                   now.sameDestination(as: target),
-                  self.settings.autocorrectMode.overridden(by: policy.autocorrectOverride) == mode else { return nil }
+                  policy.autocorrectOverride ?? self.settings.autocorrectEnabled else { return nil }
             return now.input
         }
         guard !Task.isCancelled else { return false }

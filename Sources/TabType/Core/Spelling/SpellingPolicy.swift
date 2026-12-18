@@ -1,15 +1,5 @@
 import AppKit
 
-enum AutocorrectMode: String, Codable, CaseIterable {
-    case off, suggest, automatic
-
-    func overridden(by enabled: Bool?) -> Self {
-        guard let enabled else { return self }
-        if !enabled { return .off }
-        return self == .off ? .automatic : self
-    }
-}
-
 enum NativeSpelling: Equatable {
     case recognized, noCorrection, unavailable, proposed(String)
 
@@ -71,17 +61,10 @@ enum SpellingPolicy {
     ]
 
     static func permits(_ word: String, fix: String, language: String,
-                        native: NativeSpelling, mode: AutocorrectMode) -> Bool {
-        guard mode != .off, eligible(word), fix != word, fix.allSatisfy(\.isLetter) else { return false }
-        switch native {
-        case .recognized, .noCorrection: return false
-        case .unavailable: guard mode == .suggest else { return false }
-        case .proposed(let proposal): guard proposal == fix else { return false }
-        }
+                        native: NativeSpelling) -> Bool {
+        guard eligible(word), fix != word, fix.allSatisfy(\.isLetter), native == .proposed(fix) else { return false }
         if language == "en", commonSlips[word] == fix { return true }
-        guard SymSpell.damerauOSA(word, fix, max: 1) == 1 else { return false }
-        if mode == .suggest { return true }
-        guard word.count >= 5 else { return false }
+        guard word.count >= 5, SymSpell.damerauOSA(word, fix, max: 1) == 1 else { return false }
         if word.count == fix.count {
             // At distance one, two differing positions can only be an adjacent swap.
             return zip(word, fix).filter { $0 != $1 }.count == 2
