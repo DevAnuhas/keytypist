@@ -8,6 +8,7 @@ if ! compgen -G "$ROOT/.build/artifacts/*/llama/llama.xcframework/Info.plist" >/
     echo "The pinned llama XCFramework is not cached. Approve dependency resolution before running native tests." >&2
     exit 1
 fi
+cargo build --locked --release --manifest-path Grammar/Cargo.toml --target-dir Grammar/target
 exec python3 - "$@" <<'PY'
 from pathlib import Path
 import hashlib

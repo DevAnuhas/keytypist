@@ -17,33 +17,29 @@ final class AutocorrectTests: XCTestCase {
                      "Trello", "KeyTypist", "Anne", "Amira", "API", "LLM", "MCP", "figma",
                      "openai", "raycast", "zapier", "kubectl", "pnpm", "webhook", "localhost",
                      "hola", "gracias", "merci", "bonjour", "café", "नमस्ते", "வணக்கம்", "ආයුබෝවන්"] {
-            let result = await checker.correction(word, language: "en", mode: .automatic)
+            let result = await checker.correction(word, language: "en")
             XCTAssertNil(result, word)
         }
         for (word, expected) in [("teh", "the"), ("recieve", "receive"), ("definately", "definitely"), ("adn", "and")] {
-            let result = await checker.correction(word, language: "en", mode: .automatic,
+            let result = await checker.correction(word, language: "en",
                                                   native: { _, _ in .proposed(expected) })
             XCTAssertEqual(result, expected, word)
         }
     }
 
     func testUnknownIsNotEvidenceAndAppleCanVeto() {
-        func allowed(_ word: String, _ fix: String, _ native: NativeSpelling, _ mode: AutocorrectMode = .automatic) -> Bool {
-            SpellingPolicy.permits(word, fix: fix, language: "en", native: native, mode: mode)
+        func allowed(_ word: String, _ fix: String, _ native: NativeSpelling) -> Bool {
+            SpellingPolicy.permits(word, fix: fix, language: "en", native: native)
         }
         XCTAssertFalse(allowed("teh", "the", .recognized))
         XCTAssertFalse(allowed("teh", "the", .noCorrection))
         XCTAssertFalse(allowed("teh", "the", .proposed("ten")))
         XCTAssertFalse(allowed("teh", "the", .unavailable))
-        XCTAssertTrue(allowed("teh", "the", .unavailable, .suggest))
-        XCTAssertFalse(allowed("teh", "the", .proposed("the"), .off))
         XCTAssertFalse(allowed("openai", "open", .proposed("open")))
         XCTAssertFalse(allowed("canva", "canvas", .proposed("canvas")))
         XCTAssertFalse(allowed("figma", "sigma", .proposed("sigma")))
         XCTAssertFalse(allowed("raycast", "racist", .proposed("recast")))
         XCTAssertTrue(allowed("writign", "writing", .proposed("writing")))
-        XCTAssertTrue(allowed("helppo", "helpo", .proposed("helpo"), .suggest))
-        XCTAssertFalse(allowed("helppo", "helpo", .recognized, .suggest))
         XCTAssertFalse(allowed("helppo", "helpo", .proposed("helpo")))
     }
 
@@ -91,35 +87,57 @@ final class AutocorrectTests: XCTestCase {
         XCTAssertNil(SpellingEdit(input: input, word: "untill", fix: String(repeating: "a", count: 21)))
     }
 
-    @MainActor func testModesMigrateAndExceptionsStayOnThisMac() throws {
+    @MainActor func testLegacySpellingModesBecomeOneToggleLocallyAndOverSync() throws {
         let domain = "dev.anuhas.keytypist.test.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
         let old = AppPolicyStore.userOverrides
         defer { defaults.removePersistentDomain(forName: domain); AppPolicyStore.userOverrides = old }
-        XCTAssertEqual(AppSettings(defaults: defaults).autocorrectMode, .automatic)
+
+        let fresh = AppSettings(defaults: defaults)
+        XCTAssertTrue(fresh.syncSnapshot.autocorrectEnabled)
         defaults.set(false, forKey: "autocorrectEnabled")
-        let settings = AppSettings(defaults: defaults)
-        XCTAssertEqual(settings.autocorrectMode, .off)
-        XCTAssertEqual(settings.autocorrectMode.overridden(by: true), .automatic)
-        settings.autocorrectMode = .suggest
-        XCTAssertEqual(settings.autocorrectMode.overridden(by: false), .off)
-        XCTAssertEqual(settings.autocorrectMode.overridden(by: true), .suggest)
-        XCTAssertEqual(settings.autocorrectMode.overridden(by: nil), .suggest)
-        settings.spellingExceptions = ["specialword"]
-        let restored = AppSettings(defaults: defaults)
-        XCTAssertEqual(restored.autocorrectMode, .suggest)
-        XCTAssertEqual(restored.spellingExceptions, ["specialword"])
-        let data = try JSONEncoder().encode(settings.syncSnapshot)
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("specialword"))
-        XCTAssertFalse(settings.syncSnapshot.autocorrectEnabled)
-        restored.spellingExceptions = []
-        restored.autocorrectMode = .off
-        restored.apply(try JSONDecoder().decode(SyncedSettings.self, from: data))
-        XCTAssertEqual(restored.autocorrectMode, .suggest)
-        XCTAssertEqual(restored.spellingExceptions, [])
-        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        legacy.removeValue(forKey: "autocorrectMode")
-        restored.apply(try JSONDecoder().decode(SyncedSettings.self, from: JSONSerialization.data(withJSONObject: legacy)))
-        XCTAssertEqual(restored.autocorrectMode, .off)
+        XCTAssertFalse(AppSettings(defaults: defaults).syncSnapshot.autocorrectEnabled)
+
+        fresh.autocorrectEnabled = false
+        XCTAssertFalse(AppSettings(defaults: defaults).autocorrectEnabled)
+        let peer = AppSettings(defaults: defaults)
+        fresh.autocorrectEnabled = true
+        peer.apply(fresh.syncSnapshot)
+        XCTAssertTrue(peer.autocorrectEnabled)
+        XCTAssertTrue(AppSettings(defaults: defaults).autocorrectEnabled)
+
+        let app = "org.example.editor"
+        let overrides = [app: AppOverride(autocorrectEnabled: true, customInstructions: "Keep it short"),
+                         "org.example.plain": AppOverride(autocorrectEnabled: true),
+                         "org.example.chat": AppOverride(autocorrectEnabled: false)]
+        for mode in ["suggest", "off", "automatic"] {
+            let enabled = mode == "automatic"
+            defaults.set(mode, forKey: "autocorrectMode")
+            defaults.set(enabled, forKey: "autocorrectEnabled")
+            defaults.set(try JSONEncoder().encode(overrides), forKey: "appOverrides")
+            let settings = AppSettings(defaults: defaults)
+            XCTAssertNil(defaults.object(forKey: "autocorrectMode"))
+            XCTAssertEqual(settings.syncSnapshot.autocorrectEnabled, enabled)
+            // A per-app On in Suggest only never authorized automatic edits.
+            XCTAssertEqual(settings.appOverrides[app]?.autocorrectEnabled, mode == "suggest" ? nil : true)
+            XCTAssertEqual(settings.appOverrides["org.example.chat"]?.autocorrectEnabled, false)
+            XCTAssertEqual(settings.appOverrides["org.example.plain"] == nil, mode == "suggest")
+            XCTAssertEqual(AppSettings(defaults: defaults).appOverrides, settings.appOverrides)
+            XCTAssertEqual(settings.appOverrides[app]?.customInstructions, "Keep it short")
+            settings.spellingExceptions = ["specialword"]
+            XCTAssertEqual(AppSettings(defaults: defaults).spellingExceptions, ["specialword"])
+            let data = try JSONEncoder().encode(settings.syncSnapshot)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("specialword"))
+            var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertNil(payload["autocorrectMode"])
+            payload["autocorrectMode"] = mode
+            payload["appOverrides"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(overrides))
+            let remote = try JSONDecoder().decode(SyncedSettings.self, from: JSONSerialization.data(withJSONObject: payload))
+            fresh.appOverrides = overrides
+            fresh.apply(remote)
+            XCTAssertEqual(fresh.syncSnapshot.autocorrectEnabled, enabled)
+            XCTAssertEqual(fresh.appOverrides, settings.appOverrides)
+            XCTAssertTrue(fresh.spellingExceptions.isEmpty)
+        }
     }
 }

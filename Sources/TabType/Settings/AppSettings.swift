@@ -47,16 +47,16 @@ final class AppSettings: ObservableObject {
     @Published var forceActivateKey: KeyBinding { didSet { saveBinding(forceActivateKey, Keys.forceActivateKey) } }
     @Published var appPauseKey: KeyBinding { didSet { saveBinding(appPauseKey, Keys.appPauseKey) } }
     @Published var wordAlternativesKey: KeyBinding { didSet { saveBinding(wordAlternativesKey, Keys.wordAlternativesKey) } }
+    @Published var proofreadKey: KeyBinding { didSet { saveBinding(proofreadKey, Keys.proofreadKey) } }
+    @Published var proofreadAfterPause: Bool {
+        didSet { defaults.set(proofreadAfterPause, forKey: Keys.proofreadAfterPause) }
+    }
 
     // MARK: Text tools
     @Published var emojiEnabled: Bool { didSet { defaults.set(emojiEnabled, forKey: Keys.emojiEnabled) } }
     @Published var macrosEnabled: Bool { didSet { defaults.set(macrosEnabled, forKey: Keys.macrosEnabled) } }
-    @Published var autocorrectMode: AutocorrectMode {
-        didSet {
-            defaults.set(autocorrectMode.rawValue, forKey: Keys.autocorrectMode)
-            // Older clients must never turn Suggest only into automatic edits.
-            defaults.set(autocorrectMode == .automatic, forKey: Keys.autocorrectEnabled)
-        }
+    @Published var autocorrectEnabled: Bool {
+        didSet { defaults.set(autocorrectEnabled, forKey: Keys.autocorrectEnabled) }
     }
     @Published var spellingExceptions: Set<String> {
         didSet { defaults.set(spellingExceptions.sorted(), forKey: Keys.spellingExceptions) }
@@ -276,9 +276,7 @@ final class AppSettings: ObservableObject {
         verboseLog = defaults.object(forKey: Keys.verboseLog) as? Bool ?? false
         emojiEnabled = defaults.object(forKey: Keys.emojiEnabled) as? Bool ?? true
         macrosEnabled = defaults.object(forKey: Keys.macrosEnabled) as? Bool ?? true
-        let enabled = defaults.object(forKey: Keys.autocorrectEnabled) as? Bool ?? true
-        autocorrectMode = defaults.string(forKey: Keys.autocorrectMode).flatMap(AutocorrectMode.init)
-            ?? (enabled ? .automatic : .off)
+        autocorrectEnabled = defaults.object(forKey: Keys.autocorrectEnabled) as? Bool ?? true
         spellingExceptions = Set(defaults.stringArray(forKey: Keys.spellingExceptions) ?? [])
         skipOnTypo = defaults.object(forKey: Keys.skipOnTypo) as? Bool ?? true
         emoticonsEnabled = defaults.object(forKey: Keys.emoticonsEnabled) as? Bool ?? true
@@ -299,9 +297,30 @@ final class AppSettings: ObservableObject {
         forceActivateKey = AppSettings.loadBinding(Keys.forceActivateKey, default: .controlBacktick, defaults: defaults)
         appPauseKey = AppSettings.loadBinding(Keys.appPauseKey, default: .controlOptionCommandP, defaults: defaults)
         wordAlternativesKey = AppSettings.loadBinding(Keys.wordAlternativesKey, default: .controlOptionSpace, defaults: defaults)
+        proofreadKey = AppSettings.loadBinding(Keys.proofreadKey, default: KeyBinding(keyCode: 35, flags: [.maskControl, .maskAlternate]), defaults: defaults)
+        proofreadAfterPause = defaults.bool(forKey: Keys.proofreadAfterPause)
 
         Log.shared.verbose = verboseLog
         AppPolicyStore.userOverrides = appOverrides
+        if let mode = defaults.string(forKey: Keys.autocorrectMode) {
+            let migrated = Self.migrateAutocorrectMode(mode, overrides: appOverrides)
+            autocorrectEnabled = migrated.enabled
+            if migrated.overrides != appOverrides { appOverrides = migrated.overrides }
+            defaults.removeObject(forKey: Keys.autocorrectMode)
+        }
+    }
+
+    /// In 2.7.0, per-app On under Suggest only still required explicit acceptance.
+    /// Let those apps follow the new Off setting instead of enabling automatic edits.
+    static func migrateAutocorrectMode(_ mode: String, overrides: [String: AppOverride])
+        -> (enabled: Bool, overrides: [String: AppOverride]) {
+        guard mode == "suggest" else { return (mode == "automatic", overrides) }
+        var migrated = overrides
+        for (key, value) in overrides where value.autocorrectEnabled == true {
+            migrated[key]?.autocorrectEnabled = nil
+            if migrated[key]?.isDefault == true { migrated.removeValue(forKey: key) }
+        }
+        return (false, migrated)
     }
 
     private func saveBinding(_ b: KeyBinding, _ key: String) {
@@ -366,5 +385,7 @@ final class AppSettings: ObservableObject {
         static let forceActivateKey = "forceActivateKey"
         static let appPauseKey = "appPauseKey"
         static let wordAlternativesKey = "wordAlternativesKey"
+        static let proofreadKey = "proofreadKey"
+        static let proofreadAfterPause = "proofreadAfterPause"
     }
 }

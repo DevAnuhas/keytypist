@@ -155,6 +155,15 @@ enum AccessibilityBridge {
         return credentialFieldKeywords.contains { haystack.contains($0) }
     }
 
+    static func isSearchOrAddressField(_ element: AXUIElement) -> Bool {
+        let attributes = [kAXSubroleAttribute, kAXPlaceholderValueAttribute, kAXTitleAttribute,
+                          kAXDescriptionAttribute, kAXRoleDescriptionAttribute]
+        return attributes.contains { name in
+            guard let label = stringAttribute(name as String, of: element)?.lowercased() else { return false }
+            return ["search", "address bar", "web address", "location bar", "omnibox", "url"].contains(where: label.contains)
+        }
+    }
+
     /// Title of the focused element's window ("#design — Acme — Slack").
     static func focusedWindowTitle() -> String? {
         guard let focused = focusedElement(), let window = ContextReader.windowOf(focused) else { return nil }
@@ -439,7 +448,7 @@ enum AccessibilityBridge {
         return nil
     }
 
-    private static func boundsForRange(_ element: AXUIElement, location: Int, length: Int) -> CGRect? {
+    static func boundsForRange(_ element: AXUIElement, location: Int, length: Int) -> CGRect? {
         guard location >= 0 else { return nil }
         var cfRange = CFRange(location: location, length: length)
         guard let rangeValue = AXValueCreate(.cfRange, &cfRange) else { return nil }

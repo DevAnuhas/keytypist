@@ -33,10 +33,10 @@ final class SpellChecker: @unchecked Sendable {
     }
 
     /// A dictionary neighbor is a candidate only. Check macOS and the editing
-    /// policy after the background lookup, before offering or applying it.
-    @MainActor func correction(_ word: String, language: String, mode: AutocorrectMode,
+    /// policy after the background lookup, before applying it.
+    @MainActor func correction(_ word: String, language: String,
                                native: @MainActor (String, String) -> NativeSpelling = NativeSpelling.check) async -> String? {
-        guard mode != .off, Self.supported.contains(language), SpellingPolicy.eligible(word) else { return nil }
+        guard Self.supported.contains(language), SpellingPolicy.eligible(word) else { return nil }
         let candidate: String? = await withCheckedContinuation { cont in
             queue.async { [weak self] in
                 cont.resume(returning: self?.ensureLoaded(language)?.bestSuggestion(word))
@@ -44,7 +44,7 @@ final class SpellChecker: @unchecked Sendable {
         }
         guard !Task.isCancelled, let candidate,
               SpellingPolicy.permits(word, fix: candidate, language: language,
-                                     native: native(word, language), mode: mode) else { return nil }
+                                     native: native(word, language)) else { return nil }
         return candidate
     }
 
@@ -73,7 +73,7 @@ final class SpellChecker: @unchecked Sendable {
         if !(await checkTypo(word: word, isPartial: isPartial, lang: lang)) { return false }
         if lang != "en", !(await checkTypo(word: word, isPartial: isPartial, lang: "en")) { return false }
         // A missing prefix alone is common with jargon and unfamiliar names.
-        return await correction(word, language: language, mode: .automatic) != nil
+        return await correction(word, language: language) != nil
     }
 
     /// Instant dictionary word completion for the partial word being typed —

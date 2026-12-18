@@ -43,6 +43,34 @@ final class OptionalSyncRoundTripTests: XCTestCase {
         }
     }
 
+    func testSpellingMigrationDoesNotOutrankNewerRemoteSettings() throws {
+        let root = try fixtureRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try SyntheticMac(home: root.appendingPathComponent("first"))
+        let second = try SyntheticMac(home: root.appendingPathComponent("second"))
+        defer { first.close(); second.close() }
+        first.manager.enabled = true
+        try first.deliverCloudFiles(to: second)
+        second.manager.enabled = true
+        first.manager.stop()
+
+        // The baseline saved by 2.7.0 includes an extra key even when nothing changed.
+        let key = "syncPublishedSharedSettings"
+        let data = try XCTUnwrap(first.defaults.data(forKey: key))
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        saved["autocorrectMode"] = "automatic"
+        first.defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: key)
+        second.settings.autocorrectEnabled = false
+        second.manager.syncNow()
+        try second.deliverCloudFiles(to: first)
+
+        let reopened = SyncManager(defaults: first.defaults, settings: first.settings, paths: first.paths,
+                                   system: first.boundary, writingStore: first.store)
+        defer { reopened.stop() }
+        reopened.start()
+        XCTAssertFalse(first.settings.autocorrectEnabled)
+    }
+
     func testUnreadableLocalWritingDoesNotReplaceValidPublishedCiphertext() throws {
         for corruptKey in [false, true] {
             let root = try fixtureRoot()

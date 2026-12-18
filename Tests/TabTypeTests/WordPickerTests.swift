@@ -80,7 +80,7 @@ final class WordPickerTests: XCTestCase {
         XCTAssertEqual(picker.choice(code: 18, flags: [], hotKey: true)?.word, one)
         XCTAssertNil(picker.choice(code: 19, flags: [], hotKey: true))
         XCTAssertNil(picker.choice(code: 20, flags: [], hotKey: true))
-        XCTAssertEqual(picker.line, "1 world")
+        XCTAssertEqual(picker.availableSlots, [0])
         picker.hide()
         XCTAssertTrue(keys.isEmpty)
         XCTAssertNil(picker.choice(code: 18, flags: [], hotKey: true))

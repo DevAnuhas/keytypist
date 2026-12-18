@@ -54,6 +54,7 @@ if [ "$cmd" = eval ]; then
     printf 'Built: %s\n' "$BUILD_ROOT/swift/release/tabtype-eval"
     exit 0
 fi
+cargo build --locked --release --manifest-path Grammar/Cargo.toml --target-dir Grammar/target
 xcrun xcodebuild -scheme TabType -configuration "$CONFIG" \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath "$DERIVED" \
     -clonedSourcePackagesDirPath "$BUILD_ROOT/source-packages" \

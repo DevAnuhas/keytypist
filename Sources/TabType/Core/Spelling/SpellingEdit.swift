@@ -45,6 +45,52 @@ struct SpellingEdit {
         return SpellingEdit(input: current, word: corrected, fix: original, boundary: "")
     }
 
+    @MainActor func apply(to target: PickerTarget, read: () -> PickerText?) async -> Bool {
+        await CheckedEdit(input: input, range: range, replacement: replacement, result: result)
+            .apply(to: target, read: read)
+    }
+}
+
+/// One approved change with separate post-insertion and restored caret positions.
+struct CheckedEdit {
+    let input: PickerText
+    let range: NSRange
+    let replacement: String
+    let result: PickerText
+}
+
+extension CheckedEdit {
+    init?(input: PickerText, finding: Finding) {
+        let range = finding.range
+        let caret = input.range.location
+        let replacement = finding.replacement
+        guard input.selected.isEmpty, range.location >= 0, range.length > 0,
+              range.location <= input.value.utf16.count, range.length <= input.value.utf16.count - range.location,
+              let span = Range(range, in: input.value), input.value[span] == finding.original,
+              caret <= range.location || caret >= NSMaxRange(range),
+              !replacement.isEmpty, replacement.utf16.count <= 20,
+              !replacement.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        else { return nil }
+        let value = input.value.replacingCharacters(in: span, with: replacement)
+        let position = caret <= range.location ? caret : caret + replacement.utf16.count - range.length
+        guard let result = PickerText(value, range: NSRange(location: position, length: 0)) else { return nil }
+        // Keep shared text and its styling in the editor. Leave at least
+        // one character on each side of the edit for an atomic replacement.
+        var removed = finding.original[...]
+        var inserted = replacement[...]
+        var start = range.location
+        while removed.count > 1, inserted.count > 1, removed.first == inserted.first {
+            start += removed.removeFirst().utf16.count
+            inserted.removeFirst()
+        }
+        while removed.count > 1, inserted.count > 1, removed.last == inserted.last {
+            removed.removeLast()
+            inserted.removeLast()
+        }
+        self.init(input: input, range: NSRange(location: start, length: removed.utf16.count),
+                  replacement: String(inserted), result: result)
+    }
+
     /// Selection changes are asynchronous in Chromium. WebKit and Chromium
     /// can acknowledge an AXSelectedText write without inserting anything.
     /// Send one Unicode event pair to the verified PID and check the result.
@@ -82,10 +128,21 @@ struct SpellingEdit {
             event.setIntegerValueField(.eventSourceUserData, value: TextInserter.injectedMarker)
             event.postToPid(target.pid)
         }
+        let insertionEnd = NSRange(location: range.location + units.count, length: 0)
         for delay in [8, 16, 32, 64] {
             try? await Task.sleep(for: .milliseconds(delay))
             guard !Task.isCancelled, let current = read() else { return false }
             if current == result { return true }
+            if current.value == result.value, current.range == insertionEnd {
+                guard select(result.range) else { return false }
+                for delay in [0, 8, 16, 32] {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    guard !Task.isCancelled, let now = read() else { return false }
+                    if now == result { return true }
+                    if now != current { return false }
+                }
+                return false
+            }
             if current != selection { return false }
         }
         return false

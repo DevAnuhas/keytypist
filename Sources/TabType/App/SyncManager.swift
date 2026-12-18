@@ -170,7 +170,7 @@ final class SyncManager: ObservableObject {
         let current = transferableSettings()
         if let data = defaults.data(forKey: Self.publishedSettingsKey),
            let published = try? JSONDecoder().decode(SyncedSettings.self, from: data),
-           current != published {
+           current != published.migrated {
             // No observers run while sync is off. Detect those local edits on
             // re-entry; a first-time join has no published baseline to compare.
             settingsChangedAt = Date()
