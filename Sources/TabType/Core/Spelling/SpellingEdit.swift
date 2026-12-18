@@ -125,38 +125,73 @@ extension CheckedEdit {
         }
         guard !Task.isCancelled, read() == input, select(range) else { return false }
 
-        // Only collapse our own selection if the text is still untouched.
-        defer {
+        // Roll back our own selection only BEFORE delivery. After posting,
+        // Chromium can still report the old value and selection while the
+        // editor is processing the key. Restoring input.range then would
+        // clobber the caret after the text changes.
+        for _ in 0..<4 {
+            if AccessibilityBridge.selectedRange(of: field) != input.range { break }
+            try? await Task.sleep(for: .milliseconds(3))
+        }
+        guard !Task.isCancelled, read() == selection else {
             if AccessibilityBridge.selectedRange(of: field) == range,
                !AccessibilityBridge.isSecureField(field), !AccessibilityBridge.isCredentialField(field),
                AccessibilityBridge.stringValue(of: field) == input.value {
                 _ = select(input.range)
             }
+            return false
         }
-        for _ in 0..<4 {
-            if AccessibilityBridge.selectedRange(of: field) != input.range { break }
-            try? await Task.sleep(for: .milliseconds(3))
-        }
-        guard !Task.isCancelled, read() == selection else { return false }
         down.postToPid(target.pid)
         up.postToPid(target.pid)
-        let insertionEnd = NSRange(location: range.location + units.count, length: 0)
+
+        var state = Readback.pending
         for delay in [8, 16, 32, 64] {
             try? await Task.sleep(for: .milliseconds(delay))
             guard !Task.isCancelled, let current = read() else { return false }
-            if current == result { return true }
-            if current.value == result.value, current.range == insertionEnd {
-                guard select(result.range) else { return false }
-                for delay in [0, 8, 16, 32] {
-                    try? await Task.sleep(for: .milliseconds(delay))
-                    guard !Task.isCancelled, let now = read() else { return false }
-                    if now == result { return true }
-                    if now != current { return false }
-                }
-                return false
+            state = readback(current)
+            if state != .pending { break }
+        }
+        // If an edit in the middle is still pending, wait for the editor's
+        // actual publication. A new key, click or focus change cancels the
+        // owning review task. Never post another edit or guess an offset.
+        if state == .pending, result.range != insertionEnd {
+            let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            guard let observer = AXFieldObserver(pid: target.pid, element: field, handler: {
+                continuation.yield()
+            }) else { return false }
+            defer { continuation.finish(); withExtendedLifetime(observer) {} }
+            continuation.yield() // Cover publication during observer setup.
+            for await _ in events {
+                guard !Task.isCancelled, let current = read() else { return false }
+                state = readback(current)
+                if state != .pending { break }
             }
-            if current != selection { return false }
+        }
+        guard !Task.isCancelled else { return false }
+        if state == .accepted { return true }
+        guard state == .restoreCaret, select(result.range) else { return false }
+        for delay in [0, 8, 16, 32] {
+            try? await Task.sleep(for: .milliseconds(delay))
+            guard !Task.isCancelled, let now = read() else { return false }
+            switch readback(now) {
+            case .accepted: return true
+            case .restoreCaret: continue
+            case .pending, .stale: return false
+            }
         }
         return false
+    }
+
+    enum Readback { case pending, accepted, restoreCaret, stale }
+
+    private var insertionEnd: NSRange {
+        NSRange(location: range.location + replacement.utf16.count, length: 0)
+    }
+
+    func readback(_ current: PickerText) -> Readback {
+        if current.value == input.value && current.range == range { return .pending }
+        guard current.value == result.value else { return .stale }
+        if current.range == result.range { return .accepted }
+        return current.range == insertionEnd ? .restoreCaret : .stale
     }
 }

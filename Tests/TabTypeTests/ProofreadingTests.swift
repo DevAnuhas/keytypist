@@ -169,6 +169,20 @@ final class ProofreadingTests: XCTestCase {
         }
     }
 
+    func testLateEditorPublicationNeverRestoresTheOldCaret() throws {
+        let input = try field("Send it,please.")
+        let issue = Finding(rule: "CommaFixes", category: "Punctuation", location: 7, length: 1,
+                            original: ",", replacement: ", ", message: "")
+        let edit = try XCTUnwrap(CheckedEdit(input: input, finding: issue))
+        let pending = try XCTUnwrap(PickerText(input.value, range: issue.range))
+        XCTAssertEqual(edit.readback(pending), .pending)
+        XCTAssertEqual(edit.readback(try field("Send it, please.", at: 9)), .restoreCaret)
+        XCTAssertEqual(edit.result.range.location, 16)
+        XCTAssertEqual(edit.readback(try field("Send it, please.", at: 15)), .stale)
+        XCTAssertEqual(edit.readback(try field("New text.")), .stale)
+        XCTAssertEqual(edit.readback(edit.result), .accepted)
+    }
+
     func testPunctuationAndReviewActions() async throws {
         let input = try field("Send it,please.")
         let findings = await Proofreader.shared.check(input, exceptions: [])
