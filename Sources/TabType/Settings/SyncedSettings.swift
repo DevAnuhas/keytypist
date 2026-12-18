@@ -7,6 +7,7 @@ struct SyncedSettings: Codable, Equatable {
     var acceptWordKey, acceptAllKey, dismissKey, toggleKey, forceActivateKey, appPauseKey,
         wordAlternativesKey: KeyBinding
     var emojiEnabled, macrosEnabled, autocorrectEnabled, skipOnTypo, emoticonsEnabled: Bool
+    var autocorrectMode: AutocorrectMode?
     var emojiSkinTone, emojiGender: String
     var emojiIncludeNeutral: Bool
     var includeTrailingSpace, includeTrailingPunctuation: Bool
@@ -28,9 +29,9 @@ extension AppSettings {
             ghostOpacity: ghostOpacity,
             acceptWordKey: acceptWordKey, acceptAllKey: acceptAllKey, dismissKey: dismissKey, toggleKey: toggleKey,
             forceActivateKey: forceActivateKey, appPauseKey: appPauseKey, wordAlternativesKey: wordAlternativesKey,
-            emojiEnabled: emojiEnabled, macrosEnabled: macrosEnabled, autocorrectEnabled: autocorrectEnabled,
+            emojiEnabled: emojiEnabled, macrosEnabled: macrosEnabled, autocorrectEnabled: autocorrectMode == .automatic,
             skipOnTypo: skipOnTypo, emoticonsEnabled: emoticonsEnabled,
-            emojiSkinTone: emojiSkinTone, emojiGender: emojiGender, emojiIncludeNeutral: emojiIncludeNeutral,
+            autocorrectMode: autocorrectMode, emojiSkinTone: emojiSkinTone, emojiGender: emojiGender, emojiIncludeNeutral: emojiIncludeNeutral,
             includeTrailingSpace: includeTrailingSpace, includeTrailingPunctuation: includeTrailingPunctuation,
             escapeBehavior: escapeBehavior, autocorrectLanguage: autocorrectLanguage,
             batteryOnDemandOnly: batteryOnDemandOnly, batteryShorterCompletions: batteryShorterCompletions,
@@ -51,7 +52,8 @@ extension AppSettings {
         acceptWordKey = s.acceptWordKey; acceptAllKey = s.acceptAllKey; dismissKey = s.dismissKey
         toggleKey = s.toggleKey; forceActivateKey = s.forceActivateKey; appPauseKey = s.appPauseKey
         wordAlternativesKey = s.wordAlternativesKey
-        emojiEnabled = s.emojiEnabled; macrosEnabled = s.macrosEnabled; autocorrectEnabled = s.autocorrectEnabled
+        emojiEnabled = s.emojiEnabled; macrosEnabled = s.macrosEnabled
+        autocorrectMode = s.autocorrectMode ?? (s.autocorrectEnabled ? .automatic : .off)
         skipOnTypo = s.skipOnTypo; emoticonsEnabled = s.emoticonsEnabled
         emojiSkinTone = s.emojiSkinTone; emojiGender = s.emojiGender; emojiIncludeNeutral = s.emojiIncludeNeutral
         includeTrailingSpace = s.includeTrailingSpace; includeTrailingPunctuation = s.includeTrailingPunctuation

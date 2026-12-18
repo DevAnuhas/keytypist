@@ -121,7 +121,7 @@ As you type, TabType shows a dimmed **ghost-text** prediction of what comes next
 - Code editors get suggestions only in chat panels, never the main editor
 - Force-activate, per-app pause and global toggle shortcuts
 - Per-app insertion workarounds for apps that mangle inserted text (typing vs pasting, chunk size, non-breaking spaces, Paste and Match Style…)
-- Inline `/macros` (`/date`, `/uuid`, `/10km->mi`, `/2+2*3`), `:emoji` (skin tone, gender preference), and local autocorrect (incl. 6 Indian languages)
+- Inline `/macros` (`/date`, `/uuid`, `/10km->mi`, `/2+2*3`), `:emoji` (skin tone, gender preference), and local spelling suggestions in 12 languages. In **Text Tools**, choose **Fix obvious typos**, **Suggest only**, or **Off**. Automatic fixes require matching macOS spelling support. Press Backspace immediately to undo a fix, or add exceptions to **Never correct** on this Mac.
 - **On battery power**: on-demand only, shorter suggestions, or a smaller model
 - **Sync between Macs** via iCloud Drive, end-to-end encrypted with your passphrase
 - **In-app updates** from GitHub Releases, verified (checksum + signature) before installing

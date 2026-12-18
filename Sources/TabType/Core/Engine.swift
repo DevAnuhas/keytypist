@@ -255,6 +255,7 @@ final class Engine {
     /// Drop work built with a previous consent state, including already visible
     /// suggestions and cached context. Changing a setting never requests access.
     func optionalFeaturesDidChange() {
+        cancelSpelling()
         localPrivacyRevision = UUID()
         prewarmTask?.cancel()
         pauseCapture?.cancel()
@@ -354,6 +355,7 @@ final class Engine {
                 // Track the new app's focused element via AX notifications so we
                 // notice field changes INSTANTLY, not on the next keystroke.
                 if let newPid { self.installFocusObserver(pid: newPid); self.observeFocusedField() }
+                self.cancelSpelling()
                 self.cancelPicker()
                 self.observedSelection = nil
                 self.choiceSeed = nil
@@ -396,6 +398,7 @@ final class Engine {
         ) { _ in
             MainActor.assumeIsolated {
                 self.alternatives.waitingForInput = false
+                self.cancelSpelling()
                 self.cancelPicker()
                 self.observedSelection = nil
                 self.choiceSeed = nil
@@ -461,6 +464,7 @@ final class Engine {
                 // one dropped a Tab-protected remainder mid-accept.
                 let now = AccessibilityBridge.focusedElement()
                 if let now, let before = self.observedFocus, CFEqual(now, before) { return }
+                self.cancelSpelling()
                 self.cancelPicker()
                 self.observedSelection = nil
                 self.choiceSeed = nil
@@ -570,6 +574,7 @@ final class Engine {
         pickerTask?.cancel()
         pickerTask = nil
         pickerTarget = nil
+        spellingChoice = nil
         alternatives.hide()
         pickerNotice.hide()
     }
@@ -914,6 +919,8 @@ final class Engine {
         accessoryToggleObserver = nil
         accessory.hide()
         pickerSettings = nil
+        spellingSettings = nil
+        rejectedSpellings.removeAll()
         fieldObserver = nil
         HotKeyCenter.shared.setActive([])
         isRunning = false
@@ -938,6 +945,11 @@ final class Engine {
                 self?.cancelPicker()
                 self?.observedSelection = nil
             }
+        spellingSettings = settings.$autocorrectMode.combineLatest(settings.$autocorrectLanguage, settings.$spellingExceptions)
+            .dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.cancelSpelling()
+                if self?.spellingChoice != nil { self?.cancelPicker() }
+            }
         accessory.onClick = {
             NotificationCenter.default.post(name: .tabTypeOpenSettings, object: nil)
         }
@@ -945,9 +957,15 @@ final class Engine {
         // BEFORE the app sees the key, then let it through and do the rest.
         monitor.onEdit = { chars, isDeletion, _, timestamp in
             MainActor.assumeIsolated {
-                self.beforeEditDelivered()
+                let element = self.beforeEditDelivered()
+                let undo = self.spellingUndo
+                self.cancelSpelling()
+                let generation = self.spellingGeneration
                 self.recordKeystroke(chars: chars, isDeletion: isDeletion, at: timestamp)
-                DispatchQueue.main.async { self.handleEdit(chars: chars, isDeletion: isDeletion) }
+                DispatchQueue.main.async {
+                    self.handleEdit(chars: chars, isDeletion: isDeletion,
+                                    spellingField: generation == self.spellingGeneration ? element : nil, undo: undo)
+                }
             }
         }
         monitor.handleControlKey = { keyCode, flags in
@@ -1049,6 +1067,25 @@ final class Engine {
 
     /// Map a keydown against configured shortcut bindings and navigation keys.
     func handleControlKey(keyCode: Int64, flags: CGEventFlags, hotKey: Bool = false) -> ControlDecision {
+        let modifiers = flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        if keyCode == 6, modifiers == .maskCommand, let undo = spellingUndo, !hotKey {
+            // Observe the host's own Command-Z. Never synthesize another undo.
+            cancelSpelling()
+            clearSuggestion()
+            dropPendingEdits()
+            buffer = ""
+            spellingTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(80))
+                guard let self, !Task.isCancelled, self.privacyRevision == undo.revision,
+                      let (now, _) = self.pickerField(automatic: false),
+                      now.sameDestination(as: undo.target), undo.edit.restoredByHost(now.input) else { return }
+                self.rejectedSpellings.insert(undo.edit.original)
+            }
+            return .passthrough
+        }
+        if keyCode != 51 || !modifiers.isEmpty {
+            cancelSpelling()
+        }
         if let target = pickerTarget,
            let choice = alternatives.choice(code: keyCode, flags: flags, hotKey: hotKey) {
             guard pickerField(automatic: pickerAutomatic)?.0 == target else {
@@ -1058,7 +1095,19 @@ final class Engine {
             }
             lastPickerPress = PickerPress(binding: AlternativesController.digits[choice.slot - 1],
                                           handledAt: DispatchTime.now().uptimeNanoseconds)
-            acceptChoice(choice.word, slot: choice.slot, target: target)
+            if let spelling = spellingChoice {
+                guard spelling.revision == privacyRevision, spelling.language == settings.autocorrectLanguage,
+                      !protectsSpelling(spelling.edit.original) else { cancelPicker(); return .passthrough }
+                clearSuggestion()
+                spellingTask = Task { [weak self] in
+                    guard let self, !Task.isCancelled, self.privacyRevision == spelling.revision,
+                          self.settings.autocorrectLanguage == spelling.language,
+                          !self.protectsSpelling(spelling.edit.original) else { return }
+                    await self.applySpelling(spelling.edit, to: target, mode: .suggest)
+                }
+            } else {
+                acceptChoice(choice.word, slot: choice.slot, target: target)
+            }
             return .swallow
         }
         let submitting = !hotKey && Self.isReturn(keyCode)
@@ -1181,15 +1230,16 @@ final class Engine {
 
     /// In the tap, before the key reaches the app: the clock, the caret and the
     /// text length as they are BEFORE the edit.
-    private func beforeEditDelivered() {
+    private func beforeEditDelivered() -> AXUIElement? {
         let element = AccessibilityBridge.focusedElement()
         gapBeforeLastKey = Date().timeIntervalSince(lastKeystrokeAt)
         lastKeystrokeAt = Date()
         caretAnchor = element.flatMap { AccessibilityBridge.caretRect(of: $0) }
         pendingBaselineLen = element.flatMap { AccessibilityBridge.textLength(of: $0) }
+        return element
     }
 
-    private func handleEdit(chars: String, isDeletion: Bool) {
+    private func handleEdit(chars: String, isDeletion: Bool, spellingField: AXUIElement?, undo: PendingSpelling?) {
         guard !alternatives.waitingForInput else { return } // Return overtook a queued edit
         defer { refreshHotKeys() }   // an inline command may have opened or closed
         // Freeze screen captures while typing (see ScreenContextProvider), and
@@ -1247,6 +1297,19 @@ final class Engine {
             return
         }
 
+        if undo != nil || (!isDeletion && chars == " ") {
+            let policy = AppPolicyStore.policy(forBundleId: AccessibilityBridge.frontmostBundleId())
+            if settings.isEnabled, policy.isEnabled, !isPaused, let spellingField {
+                if !isDeletion && settings.emoticonsEnabled && replaceEmoticon(boundary: " ") {
+                    clearSuggestion()
+                    return
+                }
+                if settings.autocorrectMode.overridden(by: policy.autocorrectOverride) != .off {
+                    scheduleSpelling(in: spellingField, undo: undo)
+                }
+            }
+        }
+
         // Type-through: when the user types exactly what the ghost predicts, keep
         // the suggestion and shrink it in place instead of killing and regenerating
         // it — stable, instant, and zero model calls for matching keystrokes.
@@ -1277,18 +1340,6 @@ final class Engine {
             return
         }
         loggedDisabled = false
-
-        // On a word boundary: replace an emoticon, else autocorrect the finished word.
-        // Never autocorrect a code editor's main surface (identifiers aren't typos).
-        let autocorrectAllowed = (policy.autocorrectOverride ?? settings.autocorrectEnabled)
-            && (!policy.chatPanelsOnly
-                || allowedByChatPanelPolicy(policy, element: AccessibilityBridge.focusedElement(),
-                                            bundleId: bundleId))
-        if !isDeletion, let ch = chars.last, ch == " " || ch == "\n" {
-            if !(settings.emoticonsEnabled && replaceEmoticon(boundary: ch)), autocorrectAllowed {
-                maybeAutocorrect()
-            }
-        }
 
         if settings.synonymsAfterDelay { observeFocusedField() }
         guard router.current.isReady else { return }
@@ -1561,32 +1612,102 @@ final class Engine {
         return true
     }
 
-    /// Correct the word just before the trailing boundary in the buffer, if SymSpell
-    /// finds a confident fix. Applied asynchronously and only if the buffer tail is
-    /// still intact (the user hasn't typed past it).
-    private func maybeAutocorrect() {
-        // buffer currently ends with the boundary char just typed.
-        guard buffer.count >= 4 else { return }
-        let withoutBoundary = String(buffer.dropLast())
-        guard let word = withoutBoundary.split(whereSeparator: { $0 == " " || $0 == "\n" }).last,
-              word.count >= 3, word.allSatisfy({ $0.isLetter }) else { return }
-        let wordStr = String(word)
-        let boundary = String(buffer.last!)
-        let expectedSuffix = wordStr + boundary
+    // MARK: - Spelling
 
-        // Don't touch secure fields.
-        if let f = AccessibilityBridge.focusedElement(), AccessibilityBridge.isSecureField(f) { return }
+    private struct PendingSpelling {
+        let target: PickerTarget
+        let edit: SpellingEdit
+        let revision: PrivacyRevision
+        let language: String
+    }
+    private var spellingGeneration = 0
+    private var spellingTask: Task<Void, Never>?
+    private var spellingChoice: PendingSpelling?
+    private var spellingUndo: PendingSpelling?
+    private var rejectedSpellings = Set<String>()
+    private var spellingSettings: AnyCancellable?
 
-        SpellChecker.shared.correct(wordStr, language: settings.autocorrectLanguage) { [weak self] corrected in
-            guard let self, let corrected else { return }
-            guard self.buffer.hasSuffix(expectedSuffix) else { return }  // tail unchanged
-            let deleteCount = expectedSuffix.count
-            self.buffer = String(self.buffer.dropLast(deleteCount)) + corrected + boundary
-            self.dropPendingEdits()   // text changed other than by typing
-            TextInserter.backspace(count: deleteCount)
-            TextInserter.insert(corrected + boundary, strategy: .keystroke)
-            Log.shared.debug("autocorrect: \(wordStr) -> \(corrected)")
+    private func cancelSpelling() {
+        spellingGeneration &+= 1
+        spellingTask?.cancel()
+        spellingTask = nil
+        spellingUndo = nil
+    }
+
+    private func protectsSpelling(_ word: String, partial: Bool = false) -> Bool {
+        SpellingPolicy.protected(word, exceptions: settings.spellingExceptions,
+                                 rejected: rejectedSpellings, partial: partial)
+    }
+
+    /// The tap observes a key, it doesn't consume it. Wait for publication,
+    /// and abandon this request on the very next key or focus change.
+    private func scheduleSpelling(in element: AXUIElement, undo: PendingSpelling?) {
+        let revision = privacyRevision
+        let language = settings.autocorrectLanguage
+        // The keystroke buffer may still include text from a prior edit.
+        // Only the live field may tell us that a word has occurred before.
+        let word = SpellingPolicy.token(before: String(buffer.suffix(42)))
+        if undo == nil {
+            guard let word, !protectsSpelling(word) else { return }
         }
+        spellingTask = Task { [weak self] in
+            // Avoid racing the next character during a burst of typing.
+            try? await Task.sleep(for: .milliseconds(undo == nil ? 80 : 25))
+            guard let self, !Task.isCancelled, self.privacyRevision == revision,
+                  let (target, policy) = self.pickerField(automatic: false),
+                  CFEqual(element, target.element), !policy.terminalAgentOnly else { return }
+            let mode = self.settings.autocorrectMode.overridden(by: policy.autocorrectOverride)
+            guard mode != .off else { return }
+            if let undo {
+                guard undo.revision == revision, undo.language == language,
+                      target.sameDestination(as: undo.target), let edit = undo.edit.undo(target.input) else { return }
+                if await self.applySpelling(edit, to: target, mode: mode) {
+                    self.rejectedSpellings.insert(undo.edit.original)
+                }
+                return
+            }
+            guard let word, target.input.selected.isEmpty, target.input.after.isEmpty,
+                  SpellingPolicy.token(before: target.input.before) == word,
+                  let fix = await SpellChecker.shared.correction(word, language: language, mode: mode),
+                  !Task.isCancelled, self.privacyRevision == revision, self.settings.autocorrectLanguage == language,
+                  !self.protectsSpelling(word), self.pickerTarget == nil,
+                  let (now, currentPolicy) = self.pickerField(automatic: false), now == target,
+                  self.settings.autocorrectMode.overridden(by: currentPolicy.autocorrectOverride) == mode,
+                  let edit = SpellingEdit(input: target.input, word: word, fix: fix) else { return }
+            let pending = PendingSpelling(target: target, edit: edit, revision: revision, language: language)
+            if mode == .suggest {
+                self.clearSuggestion()
+                self.pickerAutomatic = false
+                self.pickerTarget = target
+                self.spellingChoice = pending
+                self.observeFocusedField()
+                self.alternatives.show([WordChoice(title: "Change to " + fix, insert: fix)],
+                                       caretRect: AccessibilityBridge.caretRect(of: element))
+                if !self.alternatives.isActive { self.cancelPicker() }
+            } else if await self.applySpelling(edit, to: target, mode: mode) {
+                self.spellingUndo = pending
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { self.spellingUndo = nil }
+            }
+        }
+    }
+
+    @discardableResult
+    private func applySpelling(_ edit: SpellingEdit, to target: PickerTarget, mode: AutocorrectMode) async -> Bool {
+        clearSuggestion()
+        dropPendingEdits()
+        lastPredictedPrompt = ""
+        let revision = privacyRevision
+        let confirmed = await edit.apply(to: target) {
+            guard self.privacyRevision == revision, let (now, policy) = self.pickerField(automatic: false),
+                  now.sameDestination(as: target),
+                  self.settings.autocorrectMode.overridden(by: policy.autocorrectOverride) == mode else { return nil }
+            return now.input
+        }
+        guard !Task.isCancelled else { return false }
+        buffer = confirmed ? String(edit.result.before.suffix(expectedLimit)) : ""
+        if confirmed && router.current.isReady { schedulePrediction() }
+        return confirmed
     }
 
     /// Trims the suggestion's tail when it duplicates the text already after the
@@ -1861,7 +1982,7 @@ final class Engine {
         req.windowTitle = ctx.windowTitle
         req.fieldPlaceholder = ctx.placeholder
         req.learnsFromWriting = bundleId.map { learnsFromWriting($0, host: host) } ?? false
-        Log.shared.debug("predict app=\(bundleId ?? "?") engine=\(engine.displayName) focused=\(ctx.focused != nil) screenCtx=\(screenContext.count) inputTail=\"\(String(ctx.input.suffix(40)))\"")
+        Log.shared.debug("predict app=\(bundleId ?? "?") engine=\(engine.displayName) focused=\(ctx.focused != nil) screenCtx=\(screenContext.count) inputChars=\(ctx.input.count)")
         let startedAt = DispatchTime.now()
         let revision = privacyRevision
         let token = scheduleToken
@@ -1876,12 +1997,13 @@ final class Engine {
             // also be 4+ letters, lowercase, and not the start of any word on
             // screen or earlier in the text.
             if self.settings.skipOnTypo, let (token, isPartial) = Engine.typoCheckToken(ctx.input),
-               isPartial, Engine.partialMayBeTypo(token, context: ctx.input + "\n" + screenContext) {
+               isPartial, !self.protectsSpelling(token, partial: true),
+               Engine.partialMayBeTypo(token, context: screenContext + "\n" + ctx.input) {
                 let typo = await SpellChecker.shared.isLikelyTypo(
                     word: token, isPartial: isPartial, language: self.settings.autocorrectLanguage)
                 guard self.privacyRevision == revision else { return }
                 if typo {
-                    Log.shared.debug("predict -> (typo before caret, skipped: \"\(token)\")")
+                    Log.shared.debug("prediction skipped for likely typo")
                     Statistics.shared.record(.gatedTypo)
                     return
                 }
@@ -1913,7 +2035,8 @@ final class Engine {
     /// judge, not capitalised (names), and not the start of any word already in
     /// the context (names and jargon the dictionary doesn't know).
     nonisolated static func partialMayBeTypo(_ partial: String, context: String) -> Bool {
-        guard partial.count >= 4, partial.first?.isLowercase == true else { return false }
+        guard partial.count >= 4, SpellingPolicy.eligible(partial),
+              context.dropLast(partial.count).last?.isWhitespace != false else { return false }
         let lower = partial.lowercased()
         let earlier = context.lowercased().dropLast(partial.count)
         return !earlier.split(whereSeparator: { !$0.isLetter }).contains { $0.hasPrefix(lower) }

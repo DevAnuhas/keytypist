@@ -51,7 +51,16 @@ final class AppSettings: ObservableObject {
     // MARK: Text tools
     @Published var emojiEnabled: Bool { didSet { defaults.set(emojiEnabled, forKey: Keys.emojiEnabled) } }
     @Published var macrosEnabled: Bool { didSet { defaults.set(macrosEnabled, forKey: Keys.macrosEnabled) } }
-    @Published var autocorrectEnabled: Bool { didSet { defaults.set(autocorrectEnabled, forKey: Keys.autocorrectEnabled) } }
+    @Published var autocorrectMode: AutocorrectMode {
+        didSet {
+            defaults.set(autocorrectMode.rawValue, forKey: Keys.autocorrectMode)
+            // Older clients must never turn Suggest only into automatic edits.
+            defaults.set(autocorrectMode == .automatic, forKey: Keys.autocorrectEnabled)
+        }
+    }
+    @Published var spellingExceptions: Set<String> {
+        didSet { defaults.set(spellingExceptions.sorted(), forKey: Keys.spellingExceptions) }
+    }
     @Published var skipOnTypo: Bool { didSet { defaults.set(skipOnTypo, forKey: Keys.skipOnTypo) } }
     @Published var emoticonsEnabled: Bool { didSet { defaults.set(emoticonsEnabled, forKey: Keys.emoticonsEnabled) } }
     @Published var emojiSkinTone: String { didSet { defaults.set(emojiSkinTone, forKey: Keys.emojiSkinTone) } }
@@ -267,7 +276,10 @@ final class AppSettings: ObservableObject {
         verboseLog = defaults.object(forKey: Keys.verboseLog) as? Bool ?? false
         emojiEnabled = defaults.object(forKey: Keys.emojiEnabled) as? Bool ?? true
         macrosEnabled = defaults.object(forKey: Keys.macrosEnabled) as? Bool ?? true
-        autocorrectEnabled = defaults.object(forKey: Keys.autocorrectEnabled) as? Bool ?? true
+        let enabled = defaults.object(forKey: Keys.autocorrectEnabled) as? Bool ?? true
+        autocorrectMode = defaults.string(forKey: Keys.autocorrectMode).flatMap(AutocorrectMode.init)
+            ?? (enabled ? .automatic : .off)
+        spellingExceptions = Set(defaults.stringArray(forKey: Keys.spellingExceptions) ?? [])
         skipOnTypo = defaults.object(forKey: Keys.skipOnTypo) as? Bool ?? true
         emoticonsEnabled = defaults.object(forKey: Keys.emoticonsEnabled) as? Bool ?? true
         emojiSkinTone = defaults.string(forKey: Keys.emojiSkinTone) ?? "none"
@@ -335,6 +347,8 @@ final class AppSettings: ObservableObject {
         static let verboseLog = "verboseLog"
         static let emojiEnabled = "emojiEnabled"
         static let macrosEnabled = "macrosEnabled"
+        static let autocorrectMode = "autocorrectMode"
+        static let spellingExceptions = "spellingExceptions"
         static let autocorrectEnabled = "autocorrectEnabled"
         static let skipOnTypo = "skipOnTypo"
         static let autocorrectLanguage = "autocorrectLanguage"
