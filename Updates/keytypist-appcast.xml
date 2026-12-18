@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.6.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.6.0</link><pubDate>Thu, 17 Dec 2026 13:23:06 GMT</pubDate><description sparkle:format="markdown">## Word choices
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.6.1</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.6.1</link><pubDate>Fri, 18 Dec 2026 07:51:10 GMT</pubDate><description sparkle:format="markdown">## Word choices
+
+- **Return** and **Enter** close the list when you send a message.
+- The list stays closed while the app clears or selects the text.
+- Start typing again to get new suggestions.
+
+## Updates
+
+- Short headings and bullets make release notes easier to scan.</description><sparkle:version>20</sparkle:version><sparkle:shortVersionString>2.6.1</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.6.1/KeyTypist-2.6.1-arm64.dmg" length="21773428" type="application/octet-stream" sparkle:edSignature="c4hZFypWvEkSg8WuPXfaXAcJZ0qdlLohDveEczVEailKXLluVzsiUcK+YiK9bsrUMDj4g7dd6jliVGaEhoxsBQ=="></enclosure></item><item><title>KeyTypist 2.6.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.6.0</link><pubDate>Thu, 17 Dec 2026 13:23:06 GMT</pubDate><description sparkle:format="markdown">## Word choices
 
 - Choosing a word with **1–4** no longer adds a digit to your text.
 - Next-word suggestions can appear after a space.
@@ -20,6 +28,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 Requires Apple Silicon and macOS 14 or later. Complete Cotypist Pro/Labs parity is unfinished.
 </description><sparkle:version>18</sparkle:version><sparkle:shortVersionString>2.5.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.5.0/KeyTypist-2.5.0-arm64.dmg" length="21716118" type="application/octet-stream" sparkle:edSignature="JfzNX9AoCkCaNUwPz1sTFbL+Dc8ikG5rAtqk9tZWc9YKjascIaev/ZmPKDOX6YOLY8EscRkYrKgrQn7tYgNrBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: ok1nkrDTlU2xlVOQmok/HXCzhXFRU+C92+yHYzRHYdXqVODXs7BYluKhcG8fbrvMDTNHE/MaRbfLf/YQiQVMBQ==
-length: 3292
+edSignature: iE30UAgoZRbXu9R88CpRtE1TarMIcgekyf62BHXpAXKTSk5+FXDoGTz7908JHZCCcGR5fjGMqX9cfSwO5/q8AQ==
+length: 4288
 -->
