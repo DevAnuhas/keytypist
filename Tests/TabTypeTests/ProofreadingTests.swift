@@ -7,6 +7,28 @@ final class ProofreadingTests: XCTestCase {
         try XCTUnwrap(PickerText(text, range: NSRange(location: caret ?? text.utf16.count, length: 0)))
     }
 
+    @MainActor func testUnderlinesDefaultOnAndRememberAnExplicitChoice() {
+        let environment = ["KEYTYPIST_TEST_HOME": "/tmp/keytypist-review-\(UUID())"]
+        let defaults = AppPreferences.makeCurrent(environment: environment)
+        let overrides = AppPolicyStore.userOverrides
+        defer {
+            defaults.removePersistentDomain(forName: AppPreferences.domain(environment: environment))
+            AppPolicyStore.userOverrides = overrides
+        }
+
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertTrue(settings.proofreadAfterPause)
+        XCTAssertNil(defaults.object(forKey: "proofreadAfterPause"))
+
+        settings.proofreadAfterPause = false
+        let reopened = AppSettings(defaults: defaults)
+        XCTAssertFalse(reopened.proofreadAfterPause)
+        XCTAssertEqual(reopened.proofreadKey, settings.proofreadKey)
+
+        reopened.proofreadAfterPause = true
+        XCTAssertTrue(AppSettings(defaults: defaults).proofreadAfterPause)
+    }
+
     @MainActor func testReviewShortcutsLeaveReturnAndDigitsAlone() {
         let keys = ReviewPanel.shortcuts(index: 0, total: 3, canProtect: false)
         XCTAssertEqual(keys[.tab], .apply)
