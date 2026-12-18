@@ -72,6 +72,13 @@ struct TextToolsPane: View {
                 Text("Press a displayed number to choose a word, or Escape to close. Use the Word alternatives shortcut for more choices or to replace a selection of up to three words.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("English proofreading") {
+                Toggle("Underline issues after a pause", isOn: $settings.proofreadAfterPause)
+                Text(settings.proofreadKey.isSet
+                     ? "Press \(settings.proofreadKey.displayString) or click an underline to review this paragraph on your Mac. Tab applies, Shift + Tab switches issues, and Esc closes."
+                     : "Click an underline to review this paragraph on your Mac, or set a shortcut in Shortcuts.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Autocorrect") {
                 Toggle("Fix typos automatically", isOn: $settings.autocorrectEnabled)
                     .onChange(of: settings.autocorrectEnabled) { _, on in
@@ -173,6 +180,7 @@ struct ShortcutsPane: View {
                 KeyRecorderRow(title: "Accept word", binding: $settings.acceptWordKey)
                 KeyRecorderRow(title: "Accept whole suggestion", binding: $settings.acceptAllKey)
                 KeyRecorderRow(title: "Dismiss", binding: $settings.dismissKey)
+                KeyRecorderRow(title: "Proofread paragraph", binding: $settings.proofreadKey)
                 KeyRecorderRow(title: "Word alternatives", binding: $settings.wordAlternativesKey)
                 KeyRecorderRow(title: "Force a suggestion", binding: $settings.forceActivateKey)
                 KeyRecorderRow(title: "Pause in current app (5 min)", binding: $settings.appPauseKey)
@@ -527,6 +535,7 @@ struct AboutPane: View {
         ("Bundled fonts", "SIL Open Font License; individual notices are included with the fonts."),
         ("gemoji", "Emoji shortcode dataset — GitHub (MIT)"),
         ("FrequencyWords", "Word-frequency content — Hermit Dave (CC BY-SA 4.0); code is MIT."),
+        ("Harper", "Local English proofreading. Apache 2.0 and dependency notices are included."),
         ("English frequency data", "SymSpell, Google Books Ngram and SCOWL; data attribution and notices are included."),
         ("SymSpell algorithm", "Symmetric-delete spelling correction — Wolf Garbe (MIT)"),
     ]

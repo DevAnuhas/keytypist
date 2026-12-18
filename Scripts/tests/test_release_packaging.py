@@ -82,6 +82,7 @@ class ReleasePackagingTests(unittest.TestCase):
         (resources / "TabType.entitlements").write_bytes(plistlib.dumps({}))
         (self.root / "LICENSE").write_text("Synthetic MIT notice")
         self.tool("security", '#!/bin/bash\necho \'1) 1111111111111111111111111111111111111111 "Developer ID Application: Synthetic (AAAAAAAAAA)"\'\n')
+        self.tool("cargo", "#!/bin/bash\nexit 0\n")
         self.tool("xcrun", '''#!/bin/bash
 derived=""
 while [ "$#" -gt 0 ]; do

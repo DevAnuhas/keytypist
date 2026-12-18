@@ -256,6 +256,8 @@ final class Engine {
     /// suggestions and cached context. Changing a setting never requests access.
     func optionalFeaturesDidChange() {
         cancelSpelling()
+        cancelReview()
+        ignoredIssues.removeAll()
         localPrivacyRevision = UUID()
         prewarmTask?.cancel()
         pauseCapture?.cancel()
@@ -351,11 +353,13 @@ final class Engine {
                 // hide it now; the next edit in the new app re-shows it.
                 self.accessory.hide()
                 self.recordFieldWriting()
+                self.ignoredIssues.removeAll()
                 self.lastAXInput = nil
                 // Track the new app's focused element via AX notifications so we
                 // notice field changes INSTANTLY, not on the next keystroke.
                 if let newPid { self.installFocusObserver(pid: newPid); self.observeFocusedField() }
                 self.cancelSpelling()
+                self.cancelReview()
                 self.cancelPicker()
                 self.observedSelection = nil
                 self.choiceSeed = nil
@@ -378,6 +382,7 @@ final class Engine {
             }
         scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel]) { _ in
             MainActor.assumeIsolated {
+                self.cancelReview()
                 guard let suggestion = self.currentSuggestion else { return }
                 self.overlay.hide()
                 self.scrollSettle?.cancel()
@@ -399,6 +404,7 @@ final class Engine {
             MainActor.assumeIsolated {
                 self.alternatives.waitingForInput = false
                 self.cancelSpelling()
+                self.cancelReview()
                 self.cancelPicker()
                 self.observedSelection = nil
                 self.choiceSeed = nil
@@ -465,6 +471,7 @@ final class Engine {
                 let now = AccessibilityBridge.focusedElement()
                 if let now, let before = self.observedFocus, CFEqual(now, before) { return }
                 self.cancelSpelling()
+                self.cancelReview()
                 self.cancelPicker()
                 self.observedSelection = nil
                 self.choiceSeed = nil
@@ -475,6 +482,7 @@ final class Engine {
                 if self.inlineCommand.isActive { self.inlineCommand.cancel() }
                 self.dropPendingEdits()
                 self.recordFieldWriting()
+                self.ignoredIssues.removeAll()
                 self.lastAXInput = nil
                 self.buffer = ""
                 self.lastPredictedPrompt = ""
@@ -578,7 +586,7 @@ final class Engine {
         pickerNotice.hide()
     }
 
-    private func pickerField(automatic: Bool) -> (PickerTarget, AppPolicy)? {
+    private func pickerField(automatic: Bool, proofreading: Bool = false) -> (PickerTarget, AppPolicy)? {
         guard isRunning, settings.isEnabled, !isPaused, !inlineCommand.isActive, accessibilityTrusted(),
               !automatic || !(PowerMonitor.shared.onBattery && settings.batteryOnDemandOnly),
               let front = NSWorkspace.shared.frontmostApplication, let bid = front.bundleIdentifier,
@@ -598,8 +606,10 @@ final class Engine {
         guard policy.isEnabled, allowedByChatPanelPolicy(policy, element: element, bundleId: bid) else { return nil }
         if !policy.ignoreSizeThresholds, let frame = AccessibilityBridge.elementFrame(of: element),
            !Self.fieldIsLargeEnough(frame) { return nil }
+        if proofreading && (policy.terminalAgentOnly || AccessibilityBridge.isSearchOrAddressField(element)) { return nil }
         guard let range = AccessibilityBridge.selectedRange(of: element),
               let value = AccessibilityBridge.stringValue(of: element),
+              !proofreading || value.utf16.count <= 65536,
               let input = PickerText(value, range: range),
               policy.allowsMidLine || input.after.isEmpty || !input.selected.isEmpty,
               !policy.terminalAgentOnly || TerminalPrompt.input(before: input.before) != nil else { return nil }
@@ -687,6 +697,8 @@ final class Engine {
                 guard !replacing, settings.alternativesAfterDelay, seed?.automatic == true else { return }
             }
         }
+        if automatic && review.visible { return }
+        cancelReview()
         cancelPicker()
         pickerAutomatic = automatic
         pickerTarget = target
@@ -866,6 +878,7 @@ final class Engine {
 
     /// Pause suggestions for `minutes`, or indefinitely if nil, until `resume()`.
     func pause(minutes: Int?) {
+        cancelReview()
         pausedUntil = minutes.map { Date().addingTimeInterval(TimeInterval($0 * 60)) } ?? .distantFuture
         clearSuggestion()
     }
@@ -883,6 +896,7 @@ final class Engine {
 
     /// Pause suggestions in the frontmost app for `minutes`.
     func pauseFrontmostApp(minutes: Int) {
+        cancelReview()
         guard let bid = AccessibilityBridge.frontmostBundleId() else { return }
         pausedApps[bid] = Date().addingTimeInterval(TimeInterval(minutes * 60))
         clearSuggestion()
@@ -928,11 +942,15 @@ final class Engine {
     // MARK: - Callback wiring
 
     private func wireCallbacks() {
+        alternatives.onSelect = { [weak self] word, slot in
+            guard let self, let target = self.pickerTarget else { return }
+            self.acceptChoice(word, slot: slot, target: target)
+        }
         alternatives.updateKeys = { [weak self] requested in
             guard let self else { return [] }
             let settings = self.settings
             let reserved = [settings.toggleKey, settings.forceActivateKey, settings.appPauseKey,
-                            settings.wordAlternativesKey, settings.acceptWordKey, settings.acceptAllKey,
+                            settings.wordAlternativesKey, settings.proofreadKey, settings.acceptWordKey, settings.acceptAllKey,
                             settings.dismissKey].filter { $0 != .escape }
             self.pickerKeys = requested.subtracting(reserved)
             if self.pickerKeys != requested { self.pickerStats.record(.conflict) }
@@ -947,6 +965,12 @@ final class Engine {
         spellingSettings = settings.$autocorrectEnabled.combineLatest(settings.$autocorrectLanguage, settings.$spellingExceptions)
             .dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.cancelSpelling()
+                self?.cancelReview()
+            }
+        reviewSettings = settings.$proofreadAfterPause.combineLatest(settings.$proofreadKey)
+            .dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.cancelReview()
+                self?.refreshHotKeys()
             }
         accessory.onClick = {
             NotificationCenter.default.post(name: .tabTypeOpenSettings, object: nil)
@@ -958,6 +982,9 @@ final class Engine {
                 let element = self.beforeEditDelivered()
                 let undo = self.spellingUndo
                 self.cancelSpelling()
+                if self.settings.proofreadAfterPause, let element, isDeletion || !chars.isEmpty {
+                    self.requestReview(in: element, automatic: true)
+                }
                 let generation = self.spellingGeneration
                 self.recordKeystroke(chars: chars, isDeletion: isDeletion, at: timestamp)
                 DispatchQueue.main.async {
@@ -1003,7 +1030,7 @@ final class Engine {
     /// is open. Taken from the app ONLY then (Cotypist's listen-only design).
     private func desiredHotKeys() -> Set<KeyBinding> {
         var keys = Set([settings.toggleKey, settings.forceActivateKey, settings.appPauseKey,
-                        settings.wordAlternativesKey].filter(\.isSet))
+                        settings.wordAlternativesKey, settings.proofreadKey].filter(\.isSet))
         if currentSuggestion != nil || inlineCommand.isActive {
             let tabDisabled = AppPolicyStore.policy(forBundleId: AccessibilityBridge.frontmostBundleId()).disableTabKey
             for key in [settings.acceptWordKey, settings.acceptAllKey] where key.isSet {
@@ -1021,6 +1048,7 @@ final class Engine {
             keys.insert(KeyBinding(keyCode: 126, modifiers: 0))   // ↑ / ↓ in the emoji picker
             keys.insert(KeyBinding(keyCode: 125, modifiers: 0))
         }
+        keys.formUnion(review.bindings.keys)
         keys.formUnion(pickerKeys)
         return keys
     }
@@ -1041,7 +1069,7 @@ final class Engine {
         // visible. The tap must observe the key if it reaches the host.
         if Self.isReturn(keyCode) { return HotKeyCenter.shared.isRegistered(keyCode: keyCode, flags: flags) }
         let shortcuts = [settings.acceptWordKey, settings.acceptAllKey, settings.dismissKey, settings.toggleKey,
-                         settings.forceActivateKey, settings.appPauseKey, settings.wordAlternativesKey]
+                         settings.forceActivateKey, settings.appPauseKey, settings.wordAlternativesKey, settings.proofreadKey]
         if shortcuts.contains(where: { $0.matches(keyCode: keyCode, flags: flags) }) { return true }
         return HotKeyCenter.shared.isRegistered(keyCode: keyCode, flags: flags)
     }
@@ -1066,6 +1094,26 @@ final class Engine {
     /// Map a keydown against configured shortcut bindings and navigation keys.
     func handleControlKey(keyCode: Int64, flags: CGEventFlags, hotKey: Bool = false) -> ControlDecision {
         let modifiers = flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        if hotKey, review.expanded {
+            let key = KeyBinding(keyCode: Int(keyCode), flags: flags)
+            if review.bindings[key] != nil {
+                lastPickerPress = PickerPress(binding: key, handledAt: DispatchTime.now().uptimeNanoseconds)
+                if review.handle(key) { return .swallow }
+            }
+        }
+        cancelReview()
+        if settings.proofreadKey.matches(keyCode: keyCode, flags: flags),
+           ![settings.toggleKey, settings.appPauseKey, settings.forceActivateKey, settings.wordAlternativesKey,
+             settings.acceptWordKey, settings.acceptAllKey, settings.dismissKey].contains(settings.proofreadKey) {
+            // Replaying Control-Option-P can insert a control character in
+            // WebKit password inputs. Consume the dedicated shortcut once.
+            guard let target = pickerField(automatic: false, proofreading: true)?.0,
+                  target.input.selected.isEmpty else { return .swallow }
+            cancelSpelling()
+            clearSuggestion()
+            requestReview(in: target.element, automatic: false, snapshot: target)
+            return .swallow
+        }
         if keyCode == 6, modifiers == .maskCommand, let undo = spellingUndo, !hotKey {
             // Observe the host's own Command-Z. Never synthesize another undo.
             cancelSpelling()
@@ -1598,6 +1646,125 @@ final class Engine {
         return true
     }
 
+    // MARK: - English proofreading
+
+    private let review = ReviewPanel()
+    private var reviewTask: Task<Void, Never>?
+    private var reviewSettings: AnyCancellable?
+    private var ignoredIssues = Set<Int>()
+
+    private func cancelReview() {
+        reviewTask?.cancel()
+        reviewTask = nil
+        if review.visible {
+            review.hide()
+            refreshHotKeys()
+        }
+    }
+
+    private func requestReview(in field: AXUIElement, automatic: Bool, snapshot: PickerTarget? = nil) {
+        cancelReview()
+        let revision = privacyRevision
+        reviewTask = Task { [weak self] in
+            if automatic { try? await Task.sleep(for: .milliseconds(400)) }
+            guard let self, !Task.isCancelled, self.privacyRevision == revision,
+                  !automatic || (self.settings.proofreadAfterPause && !self.alternatives.waitingForInput),
+                  self.pickerTarget == nil,
+                  let target = self.pickerField(automatic: automatic, proofreading: true)?.0,
+                  CFEqual(field, target.element), target.input.selected.isEmpty,
+                  snapshot == nil || snapshot == target else { return }
+
+            let protected = self.settings.spellingExceptions.union(self.rejectedSpellings)
+            let findings = await Proofreader.shared.check(target.input, exceptions: protected)
+            guard !Task.isCancelled, self.privacyRevision == revision, self.pickerTarget == nil,
+                  self.pickerField(automatic: automatic, proofreading: true)?.0 == target else { return }
+            let items = findings.filter { issue in
+                guard automatic else { return true }
+                if NSMaxRange(issue.range) == target.input.range.location,
+                   target.input.before.last?.isLetter == true { return false }
+                return !self.ignoredIssues.contains(issue.dismissalKey)
+            }
+            guard !items.isEmpty || !automatic else { return }
+            let frame = AccessibilityBridge.elementFrame(of: field)
+            self.presentReview(items, target: target, index: automatic || items.isEmpty ? nil : 0,
+                               automatic: automatic, revision: revision)
+            // Some editors mutate the value or move the window without AX notifications.
+            while self.review.visible {
+                try? await Task.sleep(for: .milliseconds(items.isEmpty ? 1600 : 500))
+                guard !Task.isCancelled else { return }
+                if items.isEmpty || self.privacyRevision != revision ||
+                    self.pickerField(automatic: automatic, proofreading: true)?.0 != target ||
+                    AccessibilityBridge.elementFrame(of: field) != frame {
+                    self.cancelReview()
+                    return
+                }
+            }
+        }
+    }
+
+    private func presentReview(_ items: [Finding], target: PickerTarget, index: Int?,
+                               automatic: Bool, revision: PrivacyRevision, details: Bool = false) {
+        if index != nil { clearSuggestion() }
+        review.show(items, at: index, field: target.element, details: details) { [weak self] action in
+            guard let self else { return }
+            guard self.privacyRevision == revision,
+                  self.pickerField(automatic: automatic, proofreading: true)?.0 == target else {
+                self.cancelReview()
+                return
+            }
+            if case .open(let next) = action {
+                self.presentReview(items, target: target, index: next, automatic: automatic, revision: revision)
+                return
+            }
+            guard let index else { self.cancelReview(); return }
+            let item = items[index]
+            switch action {
+            case .open: break
+            case .details:
+                self.presentReview(items, target: target, index: index, automatic: automatic,
+                                   revision: revision, details: !details)
+            case .close: self.cancelReview()
+            case .protect:
+                self.cancelReview()
+                if let word = item.exception { self.settings.spellingExceptions.insert(word) }
+            case .ignore:
+                self.ignoredIssues.insert(item.dismissalKey)
+                let remaining = items.filter { $0.dismissalKey != item.dismissalKey }
+                if remaining.isEmpty {
+                    self.cancelReview()
+                } else {
+                    self.presentReview(remaining, target: target, index: min(index, remaining.count - 1),
+                                       automatic: automatic, revision: revision)
+                }
+            case .apply:
+                self.cancelReview()
+                guard let edit = CheckedEdit(input: target.input, finding: item) else { return }
+                self.cancelSpelling()
+                self.clearSuggestion()
+                self.dropPendingEdits()
+                self.lastPredictedPrompt = ""
+                self.buffer = ""
+                self.reviewTask = Task { [weak self] in
+                    guard let self else { return }
+                    let success = await edit.apply(to: target) {
+                        guard self.privacyRevision == revision,
+                              let current = self.pickerField(automatic: automatic, proofreading: true)?.0,
+                              current.sameDestination(as: target) else { return nil }
+                        return current.input
+                    }
+                    guard !Task.isCancelled, success else { return }
+                    self.buffer = String(edit.result.before.suffix(self.expectedLimit))
+                    if items.count > 1,
+                       let updated = self.pickerField(automatic: automatic, proofreading: true)?.0,
+                       updated.sameDestination(as: target), updated.input == edit.result {
+                        self.requestReview(in: target.element, automatic: automatic, snapshot: updated)
+                    }
+                }
+            }
+        }
+        refreshHotKeys()
+    }
+
     // MARK: - Spelling
 
     private struct PendingSpelling {
@@ -1740,7 +1907,7 @@ final class Engine {
     }
 
     private func runPrediction() {
-        guard isRunning, settings.isEnabled, !alternatives.waitingForInput, pickerTarget == nil, !isPaused,
+        guard isRunning, settings.isEnabled, !alternatives.waitingForInput, pickerTarget == nil, !review.expanded, !isPaused,
               let field = AccessibilityBridge.focusedElement(),
               !AccessibilityBridge.isSecureField(field), !AccessibilityBridge.isCredentialField(field) else { return }
         let front = NSWorkspace.shared.frontmostApplication

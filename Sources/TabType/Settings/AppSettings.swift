@@ -47,6 +47,10 @@ final class AppSettings: ObservableObject {
     @Published var forceActivateKey: KeyBinding { didSet { saveBinding(forceActivateKey, Keys.forceActivateKey) } }
     @Published var appPauseKey: KeyBinding { didSet { saveBinding(appPauseKey, Keys.appPauseKey) } }
     @Published var wordAlternativesKey: KeyBinding { didSet { saveBinding(wordAlternativesKey, Keys.wordAlternativesKey) } }
+    @Published var proofreadKey: KeyBinding { didSet { saveBinding(proofreadKey, Keys.proofreadKey) } }
+    @Published var proofreadAfterPause: Bool {
+        didSet { defaults.set(proofreadAfterPause, forKey: Keys.proofreadAfterPause) }
+    }
 
     // MARK: Text tools
     @Published var emojiEnabled: Bool { didSet { defaults.set(emojiEnabled, forKey: Keys.emojiEnabled) } }
@@ -293,6 +297,8 @@ final class AppSettings: ObservableObject {
         forceActivateKey = AppSettings.loadBinding(Keys.forceActivateKey, default: .controlBacktick, defaults: defaults)
         appPauseKey = AppSettings.loadBinding(Keys.appPauseKey, default: .controlOptionCommandP, defaults: defaults)
         wordAlternativesKey = AppSettings.loadBinding(Keys.wordAlternativesKey, default: .controlOptionSpace, defaults: defaults)
+        proofreadKey = AppSettings.loadBinding(Keys.proofreadKey, default: KeyBinding(keyCode: 35, flags: [.maskControl, .maskAlternate]), defaults: defaults)
+        proofreadAfterPause = defaults.bool(forKey: Keys.proofreadAfterPause)
 
         Log.shared.verbose = verboseLog
         AppPolicyStore.userOverrides = appOverrides
@@ -379,5 +385,7 @@ final class AppSettings: ObservableObject {
         static let forceActivateKey = "forceActivateKey"
         static let appPauseKey = "appPauseKey"
         static let wordAlternativesKey = "wordAlternativesKey"
+        static let proofreadKey = "proofreadKey"
+        static let proofreadAfterPause = "proofreadAfterPause"
     }
 }

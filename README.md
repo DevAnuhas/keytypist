@@ -21,9 +21,17 @@ Requires Apple Silicon and macOS 14 or later. Drag `KeyTypist.app` into Applicat
 
 Screen/clipboard context, screenshot appearance capture, learning, encrypted iCloud Drive sync and launch at login are available in Settings. Context, learning and sync are off by default and require local opt-in. Screen Recording is required for screenshots; eligible accessible conversation text can work without it. KeyTypist checks its signed update feed daily and offers in-app installation; use About → Check for Updates for a manual check. KeyTypist was formerly KeyWeave; KeyWeave builds (2.4.0 and earlier) need a manual install of KeyTypist, which starts with new settings and permissions and does not import KeyWeave data. Complete Cotypist Pro/Labs parity is unfinished.
 
+## English proofreading
+
+Press **⌃⌥P** to check the paragraph at the caret. Click the proposed wording or press **Tab** to apply it. Use **Shift + Tab** to cycle through issues, **⌃⌥/** for an explanation and **⌃⌥I** to ignore a suggestion. Return still goes to the editor. For individual words, choose **Never correct** (**⌃⌥N**) to add a local exception. Remove exceptions in **Settings → Text Tools**. Escape closes the card.
+
+For quiet checks as you write, enable **Underline issues after a pause** in **Text Tools**. Click an underline to review it. When the editor cannot position an underline reliably, look for a small review button near the field. These checks run on your Mac using [Harper](https://github.com/Automattic/harper) and local spelling tools. **Fix typos automatically** is a separate switch.
+
+Proofreading requires an accessible, editable field and checks a single English paragraph of up to 1,200 UTF-16 units. It skips selections, passwords, recognized search and address fields, terminals and many code-like passages. Some editors cannot expose the text or select the requested range. Grammar suggestions can be incomplete or mistaken.
+
 ## Word choices
 
-Press **⌃⌥Space** to ask for alternatives, or select up to three words first to suggest replacements. Press a displayed number to choose a word. For example, at `Hello wor`, choosing **1 world** inserts only `ld`. Escape closes the list.
+Press **⌃⌥Space** to ask for alternatives, or select up to three words first to suggest replacements. Click a word or press its displayed number to choose it. For example, at `Hello wor`, choosing **1 world** inserts only `ld`. Escape closes the list.
 
 In **Settings → Text Tools**, you can turn on alternatives after a pause and synonyms for a selected word independently. Both start off. KeyTypist needs a readable field and a stable caret or selection. If no choice fits, the automatic list stays closed. **Settings → Advanced → Word choices** shows local counts and wait times for this session.
 
@@ -35,7 +43,7 @@ Scripts/generate-brand-assets.sh
 Scripts/build.sh app
 ```
 
-The pinned llama XCFramework must already be cached before native tests. Development builds are separate from signed/notarized distribution builds; see the [release instructions](docs/runbooks/releasing.md).
+Install Rust with Cargo (edition 2024) for the local proofreading library. Both scripts build the locked Rust dependencies. Before using Xcode directly, run `cargo build --locked --release --manifest-path Grammar/Cargo.toml`. The pinned llama XCFramework must already be cached before native tests. Development builds are separate from signed/notarized distribution builds; see the [release instructions](docs/runbooks/releasing.md).
 
 Start with [CONTEXT.md](CONTEXT.md), [working rules](AGENTS.md) and the [documentation index](docs/README.md). Internal modules remain `TabType`/`TabTypeKit`; the isolated `dev.anuhas.keytypist` namespaces stay stable.
 
@@ -260,7 +268,7 @@ sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 CONFIG=Release ./Scripts/build.sh app && open dist/TabType.app
 
 # Run tests
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+Scripts/test.sh
 ```
 
 > `swift build` compiles, but use `Scripts/build.sh` to get a signed `.app` bundle with its resources (catalog, bundled fonts).

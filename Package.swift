@@ -1,5 +1,9 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
+
+let grammar = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appendingPathComponent("Grammar/target/release/libkeytypist_grammar.a").path
 
 let package = Package(
     name: "TabType",
@@ -11,6 +15,7 @@ let package = Package(
         .executable(name: "tabtype-eval", targets: ["TabTypeEval"]),
     ],
     targets: [
+        .systemLibrary(name: "CGrammar"),
         // Official Sparkle release, pinned together with its archive checksum.
         .binaryTarget(
             name: "Sparkle",
@@ -41,7 +46,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "TabType",
-            dependencies: ["TabTypeKit", "Sparkle"],
+            dependencies: ["TabTypeKit", "Sparkle", "CGrammar"],
             path: "Sources/TabType",
             resources: [
                 .process("Resources/Assets.xcassets"),
@@ -60,7 +65,8 @@ let package = Package(
                 .process("Resources/frequency_dictionary_te.txt"),
                 .process("Resources/frequency_dictionary_ml.txt"),
                 .process("Resources/frequency_dictionary_ur.txt"),
-            ]
+            ],
+            linkerSettings: [.unsafeFlags([grammar])]
         ),
         .testTarget(
             name: "TabTypeTests",

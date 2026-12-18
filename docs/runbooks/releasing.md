@@ -1,6 +1,6 @@
 # Releasing KeyTypist
 
-Requires full Xcode, the cached pinned llama XCFramework, an existing Developer ID Application identity and an existing notarization Keychain profile. Keep signing credentials and notary receipts outside git. Preserve the MIT license and bundled third-party notices.
+Requires full Xcode, Rust with Cargo (edition 2024), the cached pinned llama XCFramework, an existing Developer ID Application identity and an existing notarization Keychain profile. Keep signing credentials and notary receipts outside git. Preserve the MIT license and bundled third-party notices.
 
 ## Build and verify
 
@@ -8,6 +8,7 @@ Requires full Xcode, the cached pinned llama XCFramework, an existing Developer 
 export SIGN_IDENTITY='<Developer-ID-certificate-fingerprint>'
 export DEVELOPMENT_TEAM='<expected-team-id>'
 export KEYCHAIN_PROFILE='<existing-notarytool-profile-name>'
+cargo test --locked --release --manifest-path Grammar/Cargo.toml
 Scripts/test.sh
 python3 Scripts/tests/test_app_preferences.py -v
 python3 Scripts/tests/test_release_packaging.py -v
