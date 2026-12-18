@@ -25,7 +25,11 @@ Screen/clipboard context, screenshot appearance capture, learning, encrypted iCl
 
 Press **⌃⌥P** to check the paragraph at the caret. Click the proposed wording or press **Tab** to apply it. Use **Shift + Tab** to cycle through issues, **⌃⌥/** for an explanation and **⌃⌥I** to ignore a suggestion. Return still goes to the editor. For individual words, choose **Never correct** (**⌃⌥N**) to add a local exception. Remove exceptions in **Settings → Text Tools**. Escape closes the card.
 
-For quiet checks as you write, enable **Underline issues after a pause** in **Text Tools**. Click an underline to review it. When the editor cannot position an underline reliably, look for a small review button near the field. These checks run on your Mac using [Harper](https://github.com/Automattic/harper) and local spelling tools. **Fix typos automatically** is a separate switch.
+KeyTypist underlines issues after a pause by default. Click an underline to review it. For manual checks only, turn off **Settings → Text Tools → Underline issues after a pause**. Your choice is saved on this Mac.
+
+If an editor reports a visible spelling or grammar mark over the same text, KeyTypist skips that automatic warning. Some editors keep their marks private, so you may still see both. Press **⌃⌥P** to review all KeyTypist suggestions, including those the editor already marked.
+
+When the editor cannot position an underline reliably, look for a small review button near the field. These checks run on your Mac using [Harper](https://github.com/Automattic/harper) and local spelling tools. **Fix typos automatically** is a separate switch.
 
 Proofreading requires an accessible, editable field and checks a single English paragraph of up to 1,200 UTF-16 units. It skips selections, passwords, recognized search and address fields, terminals and many code-like passages. Some editors cannot expose the text or select the requested range. Grammar suggestions can be incomplete or mistaken.
 

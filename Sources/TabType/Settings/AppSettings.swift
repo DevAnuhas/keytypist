@@ -298,7 +298,7 @@ final class AppSettings: ObservableObject {
         appPauseKey = AppSettings.loadBinding(Keys.appPauseKey, default: .controlOptionCommandP, defaults: defaults)
         wordAlternativesKey = AppSettings.loadBinding(Keys.wordAlternativesKey, default: .controlOptionSpace, defaults: defaults)
         proofreadKey = AppSettings.loadBinding(Keys.proofreadKey, default: KeyBinding(keyCode: 35, flags: [.maskControl, .maskAlternate]), defaults: defaults)
-        proofreadAfterPause = defaults.bool(forKey: Keys.proofreadAfterPause)
+        proofreadAfterPause = defaults.object(forKey: Keys.proofreadAfterPause) as? Bool ?? true
 
         Log.shared.verbose = verboseLog
         AppPolicyStore.userOverrides = appOverrides
