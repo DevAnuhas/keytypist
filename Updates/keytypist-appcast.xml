@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.6.1</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.6.1</link><pubDate>Fri, 18 Dec 2026 07:51:10 GMT</pubDate><description sparkle:format="markdown">## Word choices
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.7.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.7.0</link><pubDate>Fri, 18 Dec 2026 08:41:41 GMT</pubDate><description sparkle:format="markdown">## Gentler autocorrect
+
+- KeyTypist checks macOS spelling and leaves names and acronyms alone.
+- Press **Backspace** right after a fix to restore your word for this session.
+
+## More control
+
+- Choose **Suggest only** in Text Tools to review changes before applying them.
+- Add words to **Never correct** on this Mac.</description><sparkle:version>21</sparkle:version><sparkle:shortVersionString>2.7.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.7.0/KeyTypist-2.7.0-arm64.dmg" length="21850879" type="application/octet-stream" sparkle:edSignature="D9fWlNz2JPF9LM/+PCuNvKUynncDdCAV0n3GbZ1RsXgod+T1dxpWpEQIoi9grJ8cfQJeIaesgP6txujzVxB+CA=="></enclosure></item><item><title>KeyTypist 2.6.1</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.6.1</link><pubDate>Fri, 18 Dec 2026 07:51:10 GMT</pubDate><description sparkle:format="markdown">## Word choices
 
 - **Return** and **Enter** close the list when you send a message.
 - The list stays closed while the app clears or selects the text.
@@ -28,6 +36,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 Requires Apple Silicon and macOS 14 or later. Complete Cotypist Pro/Labs parity is unfinished.
 </description><sparkle:version>18</sparkle:version><sparkle:shortVersionString>2.5.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.5.0/KeyTypist-2.5.0-arm64.dmg" length="21716118" type="application/octet-stream" sparkle:edSignature="JfzNX9AoCkCaNUwPz1sTFbL+Dc8ikG5rAtqk9tZWc9YKjascIaev/ZmPKDOX6YOLY8EscRkYrKgrQn7tYgNrBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: iE30UAgoZRbXu9R88CpRtE1TarMIcgekyf62BHXpAXKTSk5+FXDoGTz7908JHZCCcGR5fjGMqX9cfSwO5/q8AQ==
-length: 4288
+edSignature: lBuNXSnicnoR97dtNAWuAaNvmcNEGXu/XKHBcvhpmBCBaAkkJ36uya4bD73Tx2TDFOg5xQr0JkoctfJonLKACA==
+length: 5330
 -->
