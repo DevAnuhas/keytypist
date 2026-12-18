@@ -32,23 +32,20 @@ final class SpellChecker: @unchecked Sendable {
         queue.async { [weak self] in _ = self?.ensureLoaded(lang) }
     }
 
-    /// A confident correction for `word` in `language`, on the main actor, or nil.
-    func correct(_ word: String, language: String,
-                 then completion: @escaping @MainActor (String?) -> Void) {
-        let lang = normalized(language)
-        queue.async { [weak self] in
-            guard let self else { return }
-            let sym = self.ensureLoaded(lang)
-            guard let sym, sym.isReady,
-                  word.count >= 3, word.allSatisfy({ $0.isLetter }),
-                  let fixed = sym.bestSuggestion(word),
-                  fixed.lowercased() != word.lowercased() else {
-                Task { @MainActor in completion(nil) }
-                return
+    /// A dictionary neighbor is a candidate only. Check macOS and the editing
+    /// policy after the background lookup, before offering or applying it.
+    @MainActor func correction(_ word: String, language: String, mode: AutocorrectMode,
+                               native: @MainActor (String, String) -> NativeSpelling = NativeSpelling.check) async -> String? {
+        guard mode != .off, Self.supported.contains(language), SpellingPolicy.eligible(word) else { return nil }
+        let candidate: String? = await withCheckedContinuation { cont in
+            queue.async { [weak self] in
+                cont.resume(returning: self?.ensureLoaded(language)?.bestSuggestion(word))
             }
-            let result = Self.applyCase(of: word, to: fixed)
-            Task { @MainActor in completion(result) }
         }
+        guard !Task.isCancelled, let candidate,
+              SpellingPolicy.permits(word, fix: candidate, language: language,
+                                     native: native(word, language), mode: mode) else { return nil }
+        return candidate
     }
 
     /// Whether `partial + fragment` is a known word or a prefix of one, for the given
@@ -68,19 +65,15 @@ final class SpellChecker: @unchecked Sendable {
         return await checkPlausible(partial: partial, fragment: fragment, lang: "en")
     }
 
-    /// Whether the token before the caret looks like a typo, used to skip suggesting
-    /// entirely (a completion of a misspelling is never what the user wants).
-    /// `isPartial` = the caret is mid-word: a typo means the partial can never become
-    /// a word. Otherwise the word is complete: a typo means it's not in the dictionary
-    /// but a near-neighbor is. Fails open (false) when no dictionary is ready, the
-    /// token is too short, or contains non-letters (names, code, numbers). Like
-    /// `isPlausibleContinuation`, also accepts English as a second-pass language.
-    func isLikelyTypo(word: String, isPartial: Bool, language: String) async -> Bool {
-        guard word.count >= 3, word.allSatisfy({ $0.isLetter }) else { return false }
+    /// A known word or prefix never blocks a prediction. For other tokens,
+    /// require the same evidence as automatic correction, including macOS.
+    @MainActor func isLikelyTypo(word: String, isPartial: Bool, language: String) async -> Bool {
+        guard SpellingPolicy.eligible(word) else { return false }
         let lang = normalized(language)
         if !(await checkTypo(word: word, isPartial: isPartial, lang: lang)) { return false }
-        guard lang != "en" else { return true }
-        return await checkTypo(word: word, isPartial: isPartial, lang: "en")
+        if lang != "en", !(await checkTypo(word: word, isPartial: isPartial, lang: "en")) { return false }
+        // A missing prefix alone is common with jargon and unfamiliar names.
+        return await correction(word, language: language, mode: .automatic) != nil
     }
 
     /// Instant dictionary word completion for the partial word being typed —

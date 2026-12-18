@@ -73,10 +73,21 @@ struct TextToolsPane: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Autocorrect") {
-                Toggle("Fix typos automatically", isOn: $settings.autocorrectEnabled)
-                    .onChange(of: settings.autocorrectEnabled) { _, on in
-                        if on { SpellChecker.shared.loadIfNeeded(language: settings.autocorrectLanguage) }
-                    }
+                Picker("Spelling", selection: $settings.autocorrectMode) {
+                    Text("Off").tag(AutocorrectMode.off)
+                    Text("Suggest only").tag(AutocorrectMode.suggest)
+                    Text("Fix obvious typos").tag(AutocorrectMode.automatic)
+                }
+                .onChange(of: settings.autocorrectMode) { _, mode in
+                    if mode != .off { SpellChecker.shared.loadIfNeeded(language: settings.autocorrectLanguage) }
+                }
+                if settings.autocorrectMode == .automatic {
+                    Text("Fixes clear typos after a space. Press Backspace right away to restore your spelling and keep it for this session.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if settings.autocorrectMode == .suggest {
+                    Text("Press the displayed number to apply a spelling suggestion. Press Escape or keep typing to ignore it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Picker("Language", selection: $settings.autocorrectLanguage) {
                     Section("Western") {
                         ForEach(["en", "es", "fr", "de", "it", "pt"], id: \.self) {
@@ -89,17 +100,17 @@ struct TextToolsPane: View {
                         }
                     }
                 }
-                .disabled(!settings.autocorrectEnabled)
                 .onChange(of: settings.autocorrectLanguage) { _, lang in
                     SpellChecker.shared.loadIfNeeded(language: lang)
                 }
-                Text("When you finish a word, clear typos are corrected in place (e.g. \"teh\" → \"the\"). Never in password fields.")
+                Text("Automatic fixes require macOS spelling support for the selected language. Names, acronyms and learned words are left alone.")
                     .font(.caption).foregroundStyle(.secondary)
+                SpellingExceptions()
                 Toggle("Don't suggest while a word is misspelled", isOn: $settings.skipOnTypo)
                     .onChange(of: settings.skipOnTypo) { _, on in
                         if on { SpellChecker.shared.loadIfNeeded(language: settings.autocorrectLanguage) }
                     }
-                Text("Pauses completions when the word at the cursor looks like a typo, instead of suggesting its corrected form.")
+                Text("Pauses completions only for likely typos. Words on your Never correct list still get completions.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Macros") {
@@ -125,6 +136,40 @@ struct TextToolsPane: View {
             Text(cmd).monospaced().foregroundStyle(.primary)
             Text(desc).foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct SpellingExceptions: View {
+    @EnvironmentObject private var settings: AppSettings
+    @State private var draft = ""
+    private var word: String { draft.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private var canAdd: Bool {
+        SpellingPolicy.eligible(word) && !settings.spellingExceptions.contains(word)
+    }
+
+    var body: some View {
+        DisclosureGroup("Never correct (\(settings.spellingExceptions.count))") {
+            HStack {
+                TextField("Enter a word", text: $draft).onSubmit(add)
+                Button("Never correct this word", action: add).disabled(!canAdd)
+            }
+            Text("Saved only on this Mac. Enter a single word of 3–40 letters. Capitalization is ignored.")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(settings.spellingExceptions.sorted(), id: \.self) { entry in
+                HStack {
+                    Text(entry)
+                    Spacer()
+                    Button("Remove") { settings.spellingExceptions.remove(entry) }
+                        .accessibilityLabel("Remove \(entry)")
+                }
+            }
+        }
+    }
+
+    private func add() {
+        guard canAdd else { return }
+        settings.spellingExceptions.insert(word)
+        draft = ""
     }
 }
 
