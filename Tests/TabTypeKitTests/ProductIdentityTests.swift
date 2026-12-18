@@ -122,7 +122,7 @@ final class ProductIdentityTests: XCTestCase {
         """, at: fixture.appendingPathComponent("bin/xcrun"))
         try writeExecutable("#!/bin/bash\necho '1) synthetic \"Keytypist Dev\"'\n",
                             at: fixture.appendingPathComponent("bin/security"))
-        for tool in ["codesign", "install_name_tool"] {
+        for tool in ["cargo", "codesign", "install_name_tool"] {
             try writeExecutable("#!/bin/bash\nprintf '\(tool)\\n' >> \"$KEYTYPIST_TEST_CALLS\"\nprintf '%s\\n' \"$@\" >> \"$KEYTYPIST_TEST_CALLS\"\n",
                                 at: fixture.appendingPathComponent("bin/\(tool)"))
         }
@@ -146,6 +146,10 @@ final class ProductIdentityTests: XCTestCase {
         XCTAssertFalse(manager.fileExists(atPath: fixture.appendingPathComponent("dist/TabType.app").path))
         XCTAssertFalse(manager.fileExists(atPath: fixture.appendingPathComponent(".build-xcode").path))
         let arguments = try String(contentsOf: calls, encoding: .utf8).components(separatedBy: "\n")
+        XCTAssertEqual(Array(arguments.prefix(9)), [
+            "cargo", "build", "--locked", "--release", "--manifest-path", "Grammar/Cargo.toml",
+            "--target-dir", "Grammar/target", "xcrun"
+        ])
         XCTAssertTrue(arguments.contains("TabType"), "Internal target remains TabType")
         XCTAssertTrue(arguments.contains("dev.anuhas.keytypist"))
         XCTAssertTrue(arguments.contains("Keytypist Dev"))
