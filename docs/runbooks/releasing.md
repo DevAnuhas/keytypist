@@ -21,7 +21,7 @@ version="$(plutil -extract CFBundleShortVersionString raw -o - dist/KeyTypist.ap
 Scripts/notarize.sh dmg "dist/KeyTypist-$version-arm64.dmg"
 Scripts/package.sh --verify
 python3 Scripts/appcast.py --app dist/KeyTypist.app \
-    --archive "dist/KeyTypist-$version-arm64.dmg" --notes /private/path/to/release-notes.md
+    --archive "dist/KeyTypist-$version-arm64.dmg" --notes /private/path/to/popup-notes.md
 ```
 
 The app and DMG must each receive **Accepted**, be stapled and pass Gatekeeper. Packaging checks the mounted DMG and extracted ZIP against the accepted app, then writes `SHA256SUMS.txt`. The [dmgbuild layout](../../packaging/dmg/settings.py) and [hash-pinned dependencies](../../packaging/dmg/requirements.txt) own the installer recipe. Regenerate its background with `swift Scripts/make-dmg-background.swift packaging/dmg` after changing the source. The background is a rendered image, so renaming the product in the script changes nothing until you do; `test_dmg_background.py` fails when the committed PNGs are stale.
@@ -46,6 +46,18 @@ gh release create "v$version" \
 Confirm GitHub's latest-release endpoint, anonymously download the assets, compare checksums and verify the fresh app's signature/ticket. Release notes should state actual changes and remaining feature limits; raw receipts stay private.
 
 ## In-app update feed
+
+Use a short Markdown file for the update popup. Pass it to `Scripts/appcast.py --notes` or set `RELEASE_NOTES_FILE` when running `Scripts/release.sh`. The generator marks the description as Markdown so Sparkle renders headings and bullets. Keep the full changelog in the GitHub release.
+
+Lead with the changes people will notice. Aim for three to six one-line bullets grouped under short headings. Use bold sparingly for shortcuts and settings, as in this excerpt from the 2.6.0 popup.
+
+```markdown
+## Word choices
+
+- Choosing a word with **1–4** no longer adds a digit to your text.
+- Next-word suggestions can appear after a space.
+- Moving the caret cancels a pending replacement.
+```
 
 Sparkle 2.10.1 is pinned in `Package.swift`. The release build signs its helpers inside-out with the app's Developer ID. Checks run daily by default, can be disabled in About, and always require the user to install. System profiling and silent installation are disabled. Test-home runs do not start Sparkle.
 
