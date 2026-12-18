@@ -70,7 +70,7 @@ final class ProofreadingTests: XCTestCase {
 
     @MainActor func testReviewShortcutsLeaveReturnAndDigitsAlone() {
         let keys = ReviewPanel.shortcuts(index: 0, total: 3, canProtect: false)
-        XCTAssertEqual(keys[.tab], .apply)
+        XCTAssertEqual(keys[.tab], .apply(0))
         XCTAssertEqual(keys[.escape], .close)
         XCTAssertEqual(keys[.shiftTab], .open(1))
         XCTAssertEqual(ReviewPanel.shortcuts(index: 2, total: 3, canProtect: true)[.shiftTab], .open(0))
@@ -100,6 +100,64 @@ final class ProofreadingTests: XCTestCase {
         XCTAssertNil(CheckedEdit(input: try field(text, at: item.range.location + 1), finding: item))
         let earlier = try field(text, at: item.range.location - 1)
         XCTAssertEqual(CheckedEdit(input: earlier, finding: item)?.result.range, earlier.range)
+    }
+
+    func testCorrectionsAndWordingUseSeparateReviewStyles() async throws {
+        let input = try field("👋 I should of sent the report. This is sufficient enough for now.")
+        let items = await Proofreader.shared.check(input, exceptions: [])
+        let correction = try XCTUnwrap(items.first { $0.original == "should of" })
+        XCTAssertEqual(correction.kind, .correction)
+        XCTAssertEqual(correction.label, "Grammar")
+        let clarity = try XCTUnwrap(items.first { $0.original == "sufficient enough" })
+        XCTAssertEqual(clarity.kind, .suggestion)
+        XCTAssertEqual(clarity.label, "Conciseness")
+        XCTAssertEqual(clarity.alternatives, ["enough"])
+        let edit = try XCTUnwrap(CheckedEdit(input: input, finding: clarity, option: 1))
+        XCTAssertEqual(edit.result.value, "👋 I should of sent the report. This is enough for now.")
+        XCTAssertNil(CheckedEdit(input: input, finding: clarity, option: 2))
+        XCTAssertNil(CheckedEdit(input: input, finding: clarity, option: -1))
+        let other = await Proofreader.shared.check(try field("Please send an email to Jill. The results are very good."), exceptions: [])
+        XCTAssertEqual(other.map(\.replacement), ["email", "excellent"])
+        XCTAssertTrue(other.allSatisfy { $0.kind == .suggestion })
+        let protected = await Proofreader.shared.check(input, exceptions: ["enough"])
+        XCTAssertEqual(protected, [correction])
+    }
+
+    func testRewriteTargetsOneSentenceAndPreservesNeighbors() throws {
+        let text = "👋 Ready. Please send the invoice by July 7. Thank you!"
+        let span = (text as NSString).range(of: "Please send the invoice by July 7.")
+        let input = try field(text, at: span.location + 6)
+        let source = try XCTUnwrap(RewriteSource(input, at: input.range.location))
+        XCTAssertEqual(source.range, span)
+        let proposal = "Could you please send the invoice by July 7?"
+        let edit = try XCTUnwrap(source.edit(in: input, proposal: proposal))
+        XCTAssertEqual(edit.result.value, "👋 Ready. " + proposal + " Thank you!")
+        XCTAssertEqual(edit.result.range.location, span.location + proposal.utf16.count)
+        XCTAssertNil(source.edit(in: try field("Different text."), proposal: proposal))
+        for invalid in [source.text, "Could you please send the invoice by July 8?", "Please do not send the invoice by July 7.",
+                        proposal + "\nExtra content", "I will send the report to you on July 7.", "Here's a rewrite: " + proposal] {
+            XCTAssertNil(source.edit(in: input, proposal: invalid), invalid)
+        }
+        let earlier = try field(text, at: 0)
+        XCTAssertEqual(source.edit(in: earlier, proposal: proposal)?.result.range, earlier.range)
+        let end = try field(text + " ")
+        XCTAssertEqual(RewriteSource(end, at: end.range.location)?.text, "Thank you!")
+        for invalid in ["let value = 2", "See https://example.org", String(repeating: "long text ", count: 45)] {
+            XCTAssertNil(RewriteSource(try field(invalid), at: 0))
+        }
+    }
+
+    @MainActor func testReviewCommandsAreScopedToTheCurrentPage() {
+        let choices = ReviewPanel.shortcuts(index: 0, total: 2, canProtect: false, choices: 2)
+        XCTAssertEqual(choices[KeyBinding(keyCode: 48, flags: .maskAlternate)], .apply(1))
+        XCTAssertNotNil(choices[KeyBinding(keyCode: 37, flags: [.maskControl, .maskAlternate])])
+        let busy = ReviewPanel.shortcuts(index: 0, total: 1, canProtect: false, mode: .writing(.friendly))
+        XCTAssertNil(busy[.tab])
+        XCTAssertNil(busy[KeyBinding(keyCode: 36, modifiers: 0)])
+        XCTAssertEqual(busy[.escape], .close)
+        let ready = ReviewPanel.shortcuts(index: 0, total: 1, canProtect: false, mode: .preview(.friendly, "A new sentence."))
+        XCTAssertEqual(ready[.tab], .applyRewrite)
+        XCTAssertEqual(ready[.shiftTab], .rewrite(.professional))
     }
 
     func testReviewProtectsWordsAndCode() async throws {

@@ -55,6 +55,7 @@ struct ContextPane: View {
 /// Toggles for the inline text tools (autocorrect + macros). Emoji has its own
 /// dedicated sidebar section (`EmojiPane`).
 struct TextToolsPane: View {
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var settings: AppSettings
 
     var body: some View {
@@ -74,8 +75,14 @@ struct TextToolsPane: View {
             }
             Section("English proofreading") {
                 Toggle("Underline issues after a pause", isOn: $settings.proofreadAfterPause)
+                HStack(spacing: 12) {
+                    Label("Corrections", systemImage: Finding.Kind.correction.icon)
+                        .foregroundStyle(Finding.Kind.correction.ink(colorScheme))
+                    Label("Writing suggestions", systemImage: Finding.Kind.suggestion.icon)
+                        .foregroundStyle(Finding.Kind.suggestion.ink(colorScheme))
+                }.font(.caption.weight(.medium))
                 Text(settings.proofreadKey.isSet
-                     ? "Press \(settings.proofreadKey.displayString) or click an underline to review this paragraph on your Mac. Tab applies, Shift + Tab switches issues, and Esc closes."
+                     ? "Press \(settings.proofreadKey.displayString) to review a paragraph or rewrite a sentence on your Mac. Tab applies, Shift + Tab moves to the next suggestion, and Esc closes."
                      : "Click an underline to review this paragraph on your Mac, or set a shortcut in Shortcuts.")
                     .font(.caption).foregroundStyle(.secondary)
             }

@@ -32,10 +32,14 @@ fn check(text: &str) -> Vec<Value> {
                 lint.lint_kind,
                 Agreement
                     | BoundaryError
+                    | Enhancement
                     | Grammar
                     | Miscellaneous
                     | Punctuation
+                    | Readability
+                    | Redundancy
                     | Repetition
+                    | Style
                     | Typo
                     | Usage
                     | WordChoice
@@ -59,21 +63,49 @@ fn check(text: &str) -> Vec<Value> {
             {
                 continue;
             }
-            let replacement: String = match lint.suggestions.first() {
-                Some(Suggestion::ReplaceWith(s)) => s.iter().collect(),
-                Some(Suggestion::InsertAfter(s)) => span.iter().chain(s).collect(),
-                _ => continue,
-            };
-            if replacement == original
-                || replacement.is_empty()
-                || replacement.encode_utf16().count() > 20
-            {
+            // Limit optional writing advice to phrases. Do not expand individual
+            // abbreviations or suggest stylistic changes to unfamiliar names.
+            let wording = matches!(
+                lint.lint_kind,
+                Enhancement | Readability | Redundancy | Style
+            );
+            if wording && original.split_whitespace().count() < 2 {
                 continue;
             }
+            let mut choices = Vec::<String>::new();
+            for suggestion in &lint.suggestions {
+                let mut value: String = match suggestion {
+                    Suggestion::ReplaceWith(s) => s.iter().collect(),
+                    Suggestion::InsertAfter(s) => span.iter().chain(s).collect(),
+                    Suggestion::Remove => continue,
+                };
+                // A few exact-match style rules always return lowercase text,
+                // including when the phrase starts a sentence.
+                if wording && span[0].is_uppercase() && value.starts_with(char::is_lowercase) {
+                    let mut letters = value.chars();
+                    let first = letters.next().unwrap();
+                    value = first.to_uppercase().chain(letters).collect();
+                }
+                if value == original
+                    || value.trim().is_empty()
+                    || value.encode_utf16().count() > 20
+                    || value.contains(char::is_control)
+                    || choices.iter().any(|v| v.trim_end() == value.trim_end())
+                {
+                    continue;
+                }
+                choices.push(value);
+                if choices.len() == 3 {
+                    break;
+                }
+            }
+            let Some((replacement, alternatives)) = choices.split_first() else {
+                continue;
+            };
             results.push(json!({
                 "rule": rule, "category":lint.lint_kind.to_string_key(),
                 "location": offsets[start], "length": offsets[end] - offsets[start],
-                "original":original, "replacement":replacement, "message":lint.message
+                "original":original, "replacement":replacement, "alternatives":alternatives, "message":lint.message
             }));
         }
     }
@@ -111,6 +143,29 @@ pub unsafe extern "C" fn kt_free_review(json: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clarity_and_alternatives() {
+        let edits = check("Send an email to the team. This is sufficient enough for now.");
+        assert!(edits.iter().any(|e| e["original"] == "Send an email to"
+            && e["replacement"] == "Email"
+            && e["category"] == "Style"));
+        assert!(edits.iter().any(|e| e["category"] == "Redundancy"
+            && e["replacement"] == "sufficient"
+            && e["alternatives"] == json!(["enough"])));
+        let edits = check("The results are very good.");
+        assert!(
+            edits
+                .iter()
+                .any(|e| e["category"] == "Enhancement" && e["replacement"] == "excellent")
+        );
+        let edits = check("Their going to the office.");
+        assert!(
+            edits
+                .iter()
+                .any(|e| e["replacement"] == "They're" && e["alternatives"] == json!([]))
+        );
+    }
+
     #[test]
     fn english_edits() {
         let fixes = check("👋 I should of sent the the invoice.");

@@ -11,6 +11,18 @@ struct Finding: Decodable, Equatable, Sendable {
     let original: String
     let replacement: String
     let message: String
+    var alternatives: [String] = []
+
+    enum Kind { case correction, suggestion }
+
+    var kind: Kind {
+        switch category {
+        case "Redundancy", "Readability", "Style", "Enhancement": return .suggestion
+        default: return .correction
+        }
+    }
+
+    var choices: [String] { [replacement] + alternatives }
 
     var range: NSRange { NSRange(location: location, length: length) }
     var dismissalKey: Int {
@@ -24,7 +36,12 @@ struct Finding: Decodable, Equatable, Sendable {
         return SpellingPolicy.eligible(word) ? word : nil
     }
     var label: String {
+        if rule == "ModalOf" || rule == "LetsConfusion" { return "Grammar" }
         switch category {
+        case "Redundancy": return "Conciseness"
+        case "Readability", "Style": return "Clarity"
+        case "Enhancement": return "Vocabulary"
+        case "Agreement": return "Agreement"
         case "Punctuation": return "Punctuation"
         case "Spelling", "Typo": return "Spelling"
         case "Repetition": return "Repeated word"
@@ -41,14 +58,18 @@ actor Proofreader {
     static let shared = Proofreader()
     static let paragraphLimit = 1_200
 
-    func check(_ input: PickerText, exceptions: Set<String>) async -> [Finding] {
-        guard !Task.isCancelled, input.selected.isEmpty else { return [] }
+    static func paragraph(_ input: PickerText) -> (text: String, offset: Int)? {
+        guard input.selected.isEmpty else { return nil }
         let left = String(input.before.suffix(Self.paragraphLimit + 1).reversed().prefix { !$0.isNewline }.reversed())
         let right = input.after.prefix(Self.paragraphLimit + 1).prefix { !$0.isNewline }
         let paragraph = left + right
         let offset = input.range.location - left.utf16.count
-        guard (3...Self.paragraphLimit).contains(paragraph.utf16.count), Self.isProse(paragraph) else { return [] }
+        guard (3...Self.paragraphLimit).contains(paragraph.utf16.count), Self.isProse(paragraph) else { return nil }
+        return (paragraph, offset)
+    }
 
+    func check(_ input: PickerText, exceptions: Set<String>) async -> [Finding] {
+        guard !Task.isCancelled, let (paragraph, offset) = Self.paragraph(input) else { return [] }
         let bytes = Array(paragraph.utf8)
         guard let raw = bytes.withUnsafeBufferPointer({ kt_review($0.baseAddress, $0.count) }) else { return [] }
         defer { kt_free_review(raw) }
@@ -56,15 +77,16 @@ actor Proofreader {
             [Finding].self, from: Data(bytes: raw, count: strlen(raw))) else { return [] }
 
         var results = [Finding]()
-        // Two rules can flag the same word. Use a stable order and never
-        // present two incompatible changes to overlapping ranges.
+        // Reserve spans for corrections before considering optional wording,
+        // even when a longer style suggestion starts earlier in the text.
         for var issue in issues.sorted(by: {
-            ($0.location, $0.length, $0.rule) < ($1.location, $1.length, $1.rule)
+            if $0.kind != $1.kind { return $0.kind == .correction }
+            return ($0.location, $0.length, $0.rule) < ($1.location, $1.length, $1.rule)
         }) {
             issue.location += offset
             guard !Task.isCancelled, let span = Range(issue.range, in: input.value),
                   input.value[span] == issue.original,
-                  results.last.map({ NSMaxRange($0.range) <= issue.location }) ?? true,
+                  !results.contains(where: { NSIntersectionRange($0.range, issue.range).length > 0 }),
                   !issue.original.split(whereSeparator: { !$0.isLetter }).contains(where: { exceptions.contains($0.lowercased()) }),
                   !issue.original.contains(where: { $0.isNumber }),
                   !issue.original.split(separator: " ").contains(where: { $0.dropFirst().contains(where: { $0.isUppercase }) }),

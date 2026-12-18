@@ -1650,10 +1650,13 @@ final class Engine {
 
     private let review = ReviewPanel()
     private var reviewTask: Task<Void, Never>?
+    private var rewriteTask: Task<Void, Never>?
     private var reviewSettings: AnyCancellable?
     private var ignoredIssues = Set<Int>()
 
     private func cancelReview() {
+        rewriteTask?.cancel()
+        rewriteTask = nil
         reviewTask?.cancel()
         reviewTask = nil
         if review.visible {
@@ -1692,14 +1695,14 @@ final class Engine {
             var items = unmarked(candidates)
             guard !items.isEmpty || !automatic else { return }
             let frame = AccessibilityBridge.elementFrame(of: field)
-            self.presentReview(items, target: target, index: automatic || items.isEmpty ? nil : 0,
+            self.presentReview(items, target: target, index: automatic ? nil : 0,
                                automatic: automatic, revision: revision)
             // Some editors mutate the value or move the window without AX notifications.
             var checkLateMarks = automatic
             while self.review.visible {
-                try? await Task.sleep(for: .milliseconds(items.isEmpty ? 1600 : 500))
+                try? await Task.sleep(for: .milliseconds(items.isEmpty && !self.review.expanded ? 1600 : 500))
                 guard !Task.isCancelled else { return }
-                if items.isEmpty || self.privacyRevision != revision ||
+                if (items.isEmpty && !self.review.expanded) || self.privacyRevision != revision ||
                     self.pickerField(automatic: automatic, proofreading: true)?.0 != target ||
                     AccessibilityBridge.elementFrame(of: field) != frame {
                     self.cancelReview()
@@ -1721,31 +1724,40 @@ final class Engine {
     }
 
     private func presentReview(_ items: [Finding], target: PickerTarget, index: Int?,
-                               automatic: Bool, revision: PrivacyRevision, details: Bool = false) {
-        if index != nil { clearSuggestion() }
-        review.show(items, at: index, field: target.element, details: details) { [weak self] action in
+                               automatic: Bool, revision: PrivacyRevision, mode: ReviewPanel.Mode = .card) {
+        rewriteTask?.cancel()
+        rewriteTask = nil
+        let item = index.flatMap { items.indices.contains($0) ? items[$0] : nil }
+        let source = index == nil ? nil : RewriteSource(target.input, at: item?.location ?? target.input.range.location)
+        let page: ReviewPanel.Mode = items.isEmpty && source != nil && mode == .card ? .styles : mode
+        let selected = items.isEmpty && source == nil ? nil : index
+        if selected != nil { clearSuggestion() }
+        let models = router.llama.models
+        review.show(items, at: selected, field: target.element, mode: page, source: source,
+                    modelReady: models.isLoaded) { [weak self] action in
             guard let self else { return }
             guard self.privacyRevision == revision,
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else {
                 self.cancelReview()
                 return
             }
-            if case .open(let next) = action {
-                self.presentReview(items, target: target, index: next, automatic: automatic, revision: revision)
-                return
-            }
-            guard let index else { self.cancelReview(); return }
-            let item = items[index]
-            switch action {
-            case .open: break
-            case .details:
+            @MainActor func show(_ next: ReviewPanel.Mode) {
                 self.presentReview(items, target: target, index: index, automatic: automatic,
-                                   revision: revision, details: !details)
+                                   revision: revision, mode: next)
+            }
+            switch action {
+            case .open(let next):
+                guard items.indices.contains(next) else { return }
+                self.presentReview(items, target: target, index: next, automatic: automatic, revision: revision)
+            case .details: show(page == .explanation ? .card : .explanation)
+            case .overview: show(page == .overview ? .card : .overview)
+            case .styles: show(.styles)
             case .close: self.cancelReview()
             case .protect:
                 self.cancelReview()
-                if let word = item.exception { self.settings.spellingExceptions.insert(word) }
+                if let word = item?.exception { self.settings.spellingExceptions.insert(word) }
             case .ignore:
+                guard let item, let index else { return }
                 self.ignoredIssues.insert(item.dismissalKey)
                 let remaining = items.filter { $0.dismissalKey != item.dismissalKey }
                 if remaining.isEmpty {
@@ -1754,33 +1766,62 @@ final class Engine {
                     self.presentReview(remaining, target: target, index: min(index, remaining.count - 1),
                                        automatic: automatic, revision: revision)
                 }
-            case .apply:
-                self.cancelReview()
-                guard let edit = CheckedEdit(input: target.input, finding: item) else { return }
-                self.cancelSpelling()
-                self.clearSuggestion()
-                self.dropPendingEdits()
-                self.lastPredictedPrompt = ""
-                self.buffer = ""
-                self.reviewTask = Task { [weak self] in
-                    guard let self else { return }
-                    let success = await edit.apply(to: target) {
-                        guard self.privacyRevision == revision,
-                              let current = self.pickerField(automatic: automatic, proofreading: true)?.0,
-                              current.sameDestination(as: target) else { return nil }
-                        return current.input
+            case .rewrite(let style):
+                guard let source, let template = models.template, models.isLoaded else { return }
+                show(.writing(style))
+                let request = models.inference.beginRequest()
+                self.rewriteTask = Task { [weak self] in
+                    let result = try? await models.inference.rewrite(source.text, style: style, template: template,
+                                                                    requestID: request)
+                    guard !Task.isCancelled, let self else { return }
+                    guard self.privacyRevision == revision,
+                          self.pickerField(automatic: automatic, proofreading: true)?.0 == target
+                    else { self.cancelReview(); return }
+                    let next: ReviewPanel.Mode
+                    if let result, style != .concise || result.count < source.text.count,
+                       source.edit(in: target.input, proposal: result) != nil {
+                        next = .preview(style, result)
+                    } else {
+                        next = .unavailable(style)
                     }
-                    guard !Task.isCancelled, success else { return }
-                    self.buffer = String(edit.result.before.suffix(self.expectedLimit))
-                    if items.count > 1,
-                       let updated = self.pickerField(automatic: automatic, proofreading: true)?.0,
-                       updated.sameDestination(as: target), updated.input == edit.result {
-                        self.requestReview(in: target.element, automatic: automatic, snapshot: updated)
-                    }
+                    self.presentReview(items, target: target, index: index, automatic: automatic,
+                                       revision: revision, mode: next)
                 }
+            case .applyRewrite:
+                guard case .preview(_, let proposal) = page,
+                      let edit = source?.edit(in: target.input, proposal: proposal) else { return }
+                self.applyReview(edit, to: target, automatic: automatic, revision: revision, recheck: false)
+            case .apply(let option):
+                guard let item, let edit = CheckedEdit(input: target.input, finding: item, option: option) else { return }
+                self.applyReview(edit, to: target, automatic: automatic, revision: revision, recheck: items.count > 1)
             }
         }
         refreshHotKeys()
+    }
+
+    private func applyReview(_ edit: CheckedEdit, to target: PickerTarget, automatic: Bool,
+                             revision: PrivacyRevision, recheck: Bool) {
+        cancelReview()
+        cancelSpelling()
+        clearSuggestion()
+        dropPendingEdits()
+        lastPredictedPrompt = ""
+        buffer = ""
+        reviewTask = Task { [weak self] in
+            guard let self else { return }
+            let success = await edit.apply(to: target) {
+                guard self.privacyRevision == revision,
+                      let current = self.pickerField(automatic: automatic, proofreading: true)?.0,
+                      current.sameDestination(as: target) else { return nil }
+                return current.input
+            }
+            guard !Task.isCancelled, success else { return }
+            self.buffer = String(edit.result.before.suffix(self.expectedLimit))
+            if recheck, let updated = self.pickerField(automatic: automatic, proofreading: true)?.0,
+               updated.sameDestination(as: target), updated.input == edit.result {
+                self.requestReview(in: target.element, automatic: automatic, snapshot: updated)
+            }
+        }
     }
 
     // MARK: - Spelling

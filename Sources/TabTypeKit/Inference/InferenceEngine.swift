@@ -134,6 +134,36 @@ public actor InferenceEngine {
         }
     }
 
+    /// One explicitly requested line. Run on the same executor and generation
+    /// gate as completions, without adding a second resident model.
+    public func rewrite(_ sentence: String, style: RewriteStyle, template: ModelTemplate,
+                        requestID: UInt64) throws -> String? {
+        func current() -> Bool { !Task.isCancelled && gate.isCurrent(requestID) }
+        guard current(), let prompt = style.prompt(for: sentence, template: template),
+              let model = activeRuntime(), model.maxSequences > 1 else { return nil }
+        lastUse = Date()
+        let tokens = model.tokenize(prompt, addSpecial: true)
+        guard !tokens.isEmpty, tokens.count + 96 < model.contextLength else { return nil }
+        defer { model.reset() }
+        var logits = try model.evaluatePrompt(tokens)
+        model.fork(to: 1)
+        var bytes = [UInt8]()
+        for offset in 0..<96 {
+            guard current(), let best = logits.values.indices.max(by: { logits.values[$0] < logits.values[$1] })
+            else { return nil }
+            if !model.vocab.endOfGeneration[best] {
+                guard !model.vocab.blocked[best] else { return nil }
+                bytes += model.vocab.pieces[best].prefix { $0 != 10 && $0 != 13 }
+            }
+            if model.vocab.endOfGeneration[best] || model.vocab.containsNewline(TokenID(best)) {
+                return String(bytes: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespaces)
+            }
+            let token = BatchEntry(token: TokenID(best), position: tokens.count + offset, sequence: 1)
+            logits = try model.decode([token])[0]
+        }
+        return nil // A token limit is not a complete sentence.
+    }
+
     /// Replacements for a selected word (synonym picker), ranked by fit on both sides.
     public func replacements(before: String, selected: String, after: String, count: Int,
                              requestID: UInt64) throws -> [WordScore] {

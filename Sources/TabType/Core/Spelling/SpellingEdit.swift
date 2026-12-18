@@ -60,10 +60,12 @@ struct CheckedEdit {
 }
 
 extension CheckedEdit {
-    init?(input: PickerText, finding: Finding) {
+    init?(input: PickerText, finding: Finding, option: Int = 0) {
         let range = finding.range
         let caret = input.range.location
-        let replacement = finding.replacement
+        let choices = finding.choices
+        guard choices.indices.contains(option) else { return nil }
+        let replacement = choices[option]
         guard input.selected.isEmpty, range.location >= 0, range.length > 0,
               range.location <= input.value.utf16.count, range.length <= input.value.utf16.count - range.location,
               let span = Range(range, in: input.value), input.value[span] == finding.original,
@@ -103,11 +105,25 @@ extension CheckedEdit {
         }
         let source = CGEventSource(stateID: .combinedSessionState)
         let units = Array(replacement.utf16)
-        guard units.count <= 20,
+        guard !units.isEmpty, units.count <= RewriteSource.limit,
               let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false),
-              let selection = PickerText(input.value, range: range),
-              !Task.isCancelled, read() == input, select(range) else { return false }
+              let selection = PickerText(input.value, range: range) else { return false }
+        for event in [down, up] {
+            event.flags = []
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            event.setIntegerValueField(.eventSourceUserData, value: TextInserter.injectedMarker)
+            // Verify long sentence payloads before touching the editor's selection.
+            // Never split an accepted rewrite into partially applied keystrokes.
+            if units.count > 20 {
+                var buffer = [UInt16](repeating: 0, count: units.count)
+                var count = 0
+                event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &count,
+                                               unicodeString: &buffer)
+                guard count == units.count, buffer == units else { return false }
+            }
+        }
+        guard !Task.isCancelled, read() == input, select(range) else { return false }
 
         // Only collapse our own selection if the text is still untouched.
         defer {
@@ -122,12 +138,8 @@ extension CheckedEdit {
             try? await Task.sleep(for: .milliseconds(3))
         }
         guard !Task.isCancelled, read() == selection else { return false }
-        for event in [down, up] {
-            event.flags = []
-            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-            event.setIntegerValueField(.eventSourceUserData, value: TextInserter.injectedMarker)
-            event.postToPid(target.pid)
-        }
+        down.postToPid(target.pid)
+        up.postToPid(target.pid)
         let insertionEnd = NSRange(location: range.location + units.count, length: 0)
         for delay in [8, 16, 32, 64] {
             try? await Task.sleep(for: .milliseconds(delay))

@@ -23,7 +23,15 @@ Screen/clipboard context, screenshot appearance capture, learning, encrypted iCl
 
 ## English proofreading
 
-Press **⌃⌥P** to check the paragraph at the caret. Click the proposed wording or press **Tab** to apply it. Use **Shift + Tab** to cycle through issues, **⌃⌥/** for an explanation and **⌃⌥I** to ignore a suggestion. Return still goes to the editor. For individual words, choose **Never correct** (**⌃⌥N**) to add a local exception. Remove exceptions in **Settings → Text Tools**. Escape closes the card.
+Press **⌃⌥P** to review the English paragraph at the caret. Red marks corrections such as spelling, grammar and punctuation. Orange marks optional changes for clarity, conciseness and vocabulary. The card also names the issue.
+
+- Click the proposed wording or press **Tab** to apply it. Click another option if available, or use **⌥Tab** for the second and **⌥⇧Tab** for the third.
+- Click the count or press **⌃⌥L** to see all issues in the review. Click a row to jump to it. **Shift + Tab** cycles through issues.
+- Choose **Why?** (**⌃⌥/**) for an explanation or **Ignore** (**⌃⌥I**) to dismiss the issue. **Never correct** (**⌃⌥N**) protects a word on this Mac. Remove exceptions in **Settings → Text Tools**.
+- Choose **Rewrite** to preview a **Concise**, **Friendly** or **Professional** version of the sentence containing the issue. If there are no issues, **⌃⌥P** offers rewrites at the caret. With the card open, **⌃⌥R** requests a concise rewrite. **Shift + Tab** changes style. Check the meaning before choosing **Replace** or pressing **Tab**.
+- **Esc** closes the card. **Return** stays with your editor.
+
+Rewrites use the local model selected in KeyTypist and only run on request. They work on one English sentence up to 240 UTF-16 units. Results can change meaning or be unavailable. Other proofreading features work without a model.
 
 KeyTypist underlines issues after a pause by default. Click an underline to review it. For manual checks only, turn off **Settings → Text Tools → Underline issues after a pause**. Your choice is saved on this Mac.
 

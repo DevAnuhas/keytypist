@@ -151,6 +151,9 @@ final class LlamaIntegrationTests: XCTestCase {
         let current = engine.beginRequest()
         let staleResult = try await engine.complete("Thanks for the update ", options: DecoderOptions(), requestID: stale)
         XCTAssertNil(staleResult)
+        let staleRewrite = try await engine.rewrite("Please send the draft.", style: .friendly,
+                                                    template: .base, requestID: stale)
+        XCTAssertNil(staleRewrite)
         let currentResult = try await engine.complete("Thanks for the update ", options: DecoderOptions(), requestID: current)
         XCTAssertNotNil(currentResult)
         await engine.unload()
