@@ -22,7 +22,7 @@ final class Engine {
     private var familyTried: Set<String> = []
     private let inlineCommand: InlineCommandController
     private let accessory = AccessoryButton()
-    private let alternatives = AlternativesController()
+    private let alternatives: AlternativesController
 
     /// Fallback context buffer, used when the Accessibility API can't provide the
     /// focused field's text. Rebuilt on focus change.
@@ -243,9 +243,10 @@ final class Engine {
         PrivacyRevision(settings: settings.privacyRevision, local: localPrivacyRevision)
     }
 
-    init(settings: AppSettings = .shared,
+    init(settings: AppSettings = .shared, alternatives: AlternativesController = AlternativesController(),
          accessibilityTrusted: @escaping @MainActor () -> Bool = { AccessibilityBridge.isTrusted() }) {
         self.settings = settings
+        self.alternatives = alternatives
         self.accessibilityTrusted = accessibilityTrusted
         self.router = EngineRouter()
         self.inlineCommand = InlineCommandController(settings: settings)
@@ -287,6 +288,7 @@ final class Engine {
         guard !isRunning else { return true }
         // A hung app must not stall typing: cap every AX call (Cotypist does too).
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
+        alternatives.waitingForInput = false
         wireCallbacks()
         guard monitor.start() else { return false }
         installDismissObservers()
@@ -393,6 +395,7 @@ final class Engine {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { _ in
             MainActor.assumeIsolated {
+                self.alternatives.waitingForInput = false
                 self.cancelPicker()
                 self.observedSelection = nil
                 self.choiceSeed = nil
@@ -636,6 +639,7 @@ final class Engine {
     }
 
     private func selectionChanged() {
+        guard !alternatives.waitingForInput else { return }
         guard pickerTarget != nil || settings.synonymsAfterDelay || observedSelection != nil else { return }
         // Most AX notifications are ordinary typing. Avoid reading the full
         // document or walking the AX tree for each empty selection.
@@ -1010,9 +1014,16 @@ final class Engine {
         HotKeyCenter.shared.setActive(desiredHotKeys())
     }
 
+    private static func isReturn(_ code: Int64) -> Bool {
+        code == 36 || code == 76   // Return and numeric keypad Enter
+    }
+
     /// The tap ignores these: they're acted on only through hotkeys, so a key the
     /// app also received is never acted on twice.
     private func isHotKeyManaged(keyCode: Int64, flags: CGEventFlags) -> Bool {
+        // A configured Return binding may be inactive when only a picker is
+        // visible. The tap must observe the key if it reaches the host.
+        if Self.isReturn(keyCode) { return HotKeyCenter.shared.isRegistered(keyCode: keyCode, flags: flags) }
         let shortcuts = [settings.acceptWordKey, settings.acceptAllKey, settings.dismissKey, settings.toggleKey,
                          settings.forceActivateKey, settings.appPauseKey, settings.wordAlternativesKey]
         if shortcuts.contains(where: { $0.matches(keyCode: keyCode, flags: flags) }) { return true }
@@ -1037,7 +1048,7 @@ final class Engine {
     }
 
     /// Map a keydown against configured shortcut bindings and navigation keys.
-    private func handleControlKey(keyCode: Int64, flags: CGEventFlags, hotKey: Bool = false) -> ControlDecision {
+    func handleControlKey(keyCode: Int64, flags: CGEventFlags, hotKey: Bool = false) -> ControlDecision {
         if let target = pickerTarget,
            let choice = alternatives.choice(code: keyCode, flags: flags, hotKey: hotKey) {
             guard pickerField(automatic: pickerAutomatic)?.0 == target else {
@@ -1050,9 +1061,26 @@ final class Engine {
             acceptChoice(choice.word, slot: choice.slot, target: target)
             return .swallow
         }
+        let submitting = !hotKey && Self.isReturn(keyCode)
+        alternatives.waitingForInput = submitting
         let wasPicking = pickerTarget != nil
         if wasPicking { pickerStats.record(alternatives.isActive ? .dismissed : .cancelled) }
         cancelPicker()
+        if submitting {
+            // Stop late selection, capture and prediction callbacks from
+            // reopening the picker after the host has submitted the field.
+            observedSelection = nil
+            lastPredictedPrompt = ""
+            awaitingFirstContext = false
+            pauseCapture?.cancel()
+            if !flags.contains(.maskShift) {
+                let bid = AccessibilityBridge.frontmostBundleId()
+                if AppPolicyStore.policy(forBundleId: bid).laggyCaret {
+                    commitRecentInput(bundleId: bid)
+                }
+            }
+            return handleNavigation()
+        }
         if wasPicking && KeyBinding.escape.matches(keyCode: keyCode, flags: flags) { return .swallow }
         if settings.wordAlternativesKey.matches(keyCode: keyCode, flags: flags) {
             showWordAlternatives()
@@ -1129,23 +1157,16 @@ final class Engine {
             }
         }
         // Navigation / editing keys that invalidate a shown suggestion but pass through.
-        let navKeys: Set<Int64> = [36, 123, 124, 125, 126, 116, 121, 115, 119] // return, arrows, page/home/end
-        if navKeys.contains(keyCode) {
-            if inlineCommand.isActive { inlineCommand.cancel() }
-            dropPendingEdits()   // the caret moves, or the message is sent
-            lockedContext = nil   // a sent message changes the conversation
-            // Return in a chat app usually SENDS — remember what was said, so the
-            // next suggestion can continue the user's side of the conversation.
-            if keyCode == 36, !flags.contains(.maskShift) {
-                let bid = AccessibilityBridge.frontmostBundleId()
-                if AppPolicyStore.policy(forBundleId: bid).laggyCaret {
-                    commitRecentInput(bundleId: bid)
-                }
-            }
-            clearSuggestion()
-            return .passthrough
-        }
-        return .notControl
+        let navKeys: Set<Int64> = [123, 124, 125, 126, 116, 121, 115, 119] // arrows, page/home/end
+        return navKeys.contains(keyCode) ? handleNavigation() : .notControl
+    }
+
+    private func handleNavigation() -> ControlDecision {
+        if inlineCommand.isActive { inlineCommand.cancel() }
+        dropPendingEdits()
+        lockedContext = nil
+        clearSuggestion()
+        return .passthrough
     }
 
     // MARK: - Editing
@@ -1169,6 +1190,7 @@ final class Engine {
     }
 
     private func handleEdit(chars: String, isDeletion: Bool) {
+        guard !alternatives.waitingForInput else { return } // Return overtook a queued edit
         defer { refreshHotKeys() }   // an inline command may have opened or closed
         // Freeze screen captures while typing (see ScreenContextProvider), and
         // capture once the typing pauses — otherwise a long message keeps the
@@ -1624,7 +1646,7 @@ final class Engine {
     }
 
     private func runPrediction() {
-        guard isRunning, settings.isEnabled, pickerTarget == nil, !isPaused,
+        guard isRunning, settings.isEnabled, !alternatives.waitingForInput, pickerTarget == nil, !isPaused,
               let field = AccessibilityBridge.focusedElement(),
               !AccessibilityBridge.isSecureField(field), !AccessibilityBridge.isCredentialField(field) else { return }
         let front = NSWorkspace.shared.frontmostApplication

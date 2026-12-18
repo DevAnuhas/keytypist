@@ -86,6 +86,52 @@ final class WordPickerTests: XCTestCase {
         XCTAssertNil(picker.choice(code: 18, flags: [], hotKey: true))
     }
 
+    func testReturnClosesChoicesAndRejectsPostSubmitResultsUntilNewInput() {
+        _ = NSApplication.shared
+        let picker = AlternativesController()
+        var keys = Set<KeyBinding>()
+        picker.updateKeys = { keys = $0; return $0 }
+        let engine = Engine(alternatives: picker, accessibilityTrusted: { false })
+        let word = WordChoice(title: "world", insert: "ld")
+        let replacement = WordChoice(title: "fast", insert: "fast")
+
+        for code: Int64 in [36, 76] {
+            picker.show([word], caretRect: nil)
+            XCTAssertTrue(picker.isActive)
+            XCTAssertEqual(engine.handleControlKey(keyCode: code, flags: []), .passthrough)
+            XCTAssertTrue(keys.isEmpty)
+            XCTAssertFalse(picker.isActive)
+
+            // A host can select its text as a side effect of submitting.
+            picker.show([replacement], caretRect: nil)
+            XCTAssertFalse(picker.isActive, "The host's selection must not reopen the picker")
+            XCTAssertTrue(keys.isEmpty, "The next number belongs to the host")
+            XCTAssertEqual(engine.handleControlKey(keyCode: 15, flags: []), .notControl)
+            picker.show([word], caretRect: nil)
+            XCTAssertTrue(picker.isActive, "Typing should re-enable suggestions immediately")
+            picker.hide()
+        }
+    }
+
+    func testReturnDuringLoadingAllowsAnImmediateExplicitRequest() {
+        _ = NSApplication.shared
+        let picker = AlternativesController()
+        picker.updateKeys = { $0 }
+        let engine = Engine(alternatives: picker, accessibilityTrusted: { false })
+        let word = WordChoice(title: "world", insert: "ld")
+
+        for flags: CGEventFlags in [[], .maskShift, .maskCommand] {
+            XCTAssertEqual(engine.handleControlKey(keyCode: 36, flags: flags), .passthrough)
+            picker.show([word], caretRect: nil)
+            XCTAssertFalse(picker.isActive)
+            XCTAssertEqual(engine.handleControlKey(keyCode: 49, flags: [.maskControl, .maskAlternate],
+                                                   hotKey: true), .swallow)
+            picker.show([word], caretRect: nil)
+            XCTAssertTrue(picker.isActive)
+            picker.hide()
+        }
+    }
+
     func testOnlyTheAlreadyConsumedDigitIsIgnored() {
         let press = PickerPress(binding: .init(keyCode: 18, modifiers: 0), handledAt: 500)
         XCTAssertTrue(press.covers(keyCode: 18, flags: [], timestamp: 495))
