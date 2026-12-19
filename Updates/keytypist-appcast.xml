@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.9.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.9.0</link><pubDate>Fri, 18 Dec 2026 19:21:16 GMT</pubDate><description sparkle:format="markdown">## Review suggestions
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.10.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.10.0</link><pubDate>Sat, 19 Dec 2026 17:51:56 GMT</pubDate><description sparkle:format="markdown">## Fewer interruptions
+
+- Word choices wait for distinct options and take a break after two dismissals.
+- Keep typing while KeyTypist cancels outdated predictions.
+
+## Review your writing
+
+- Press **⌃⌥P** for word choice and tone suggestions, even near links and inline code.
+- Choose **Paragraph** in Rewrite to compare changes before applying them.
+- Add preferred wording and optional spelling memory in **Text Tools**.</description><sparkle:version>25</sparkle:version><sparkle:shortVersionString>2.10.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.10.0/KeyTypist-2.10.0-arm64.dmg" length="29768147" type="application/octet-stream" sparkle:edSignature="IvjXuzHrhV5oxU0Ra6N5LN/ISntX8c7CYoBiPCbvtheTd0jQWiOjnKIck2N0fxRbvXOM8V991+wq2wZerGbMCA=="></enclosure></item><item><title>KeyTypist 2.9.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.9.0</link><pubDate>Fri, 18 Dec 2026 19:21:16 GMT</pubDate><description sparkle:format="markdown">## Review suggestions
 
 - Red marks corrections. Orange suggests clearer wording.
 - Press **⌃⌥P** to review a paragraph. Click the count to see all issues.
@@ -61,6 +70,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 Requires Apple Silicon and macOS 14 or later. Complete Cotypist Pro/Labs parity is unfinished.
 </description><sparkle:version>18</sparkle:version><sparkle:shortVersionString>2.5.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.5.0/KeyTypist-2.5.0-arm64.dmg" length="21716118" type="application/octet-stream" sparkle:edSignature="JfzNX9AoCkCaNUwPz1sTFbL+Dc8ikG5rAtqk9tZWc9YKjascIaev/ZmPKDOX6YOLY8EscRkYrKgrQn7tYgNrBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: H71jGP4bDAaWsPCZBIYn3bhnu93F4lHbA1FkvHIhBmsyijTG3CX37hCT6WLQCgoEwe2VDOm5sHj82DHmW/16AQ==
-length: 8557
+edSignature: xHuqOROg/UynuS0ELpsCuUyRfdWC7mnN49JnMK8EbUpnIVDrVzKWu1ikZ0AhOTot5Q2gTz4iF6ZQrEsffP1zCA==
+length: 9713
 -->
