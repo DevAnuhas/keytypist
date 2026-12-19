@@ -70,7 +70,7 @@ extension CheckedEdit {
               range.location <= input.value.utf16.count, range.length <= input.value.utf16.count - range.location,
               let span = Range(range, in: input.value), input.value[span] == finding.original,
               caret <= range.location || caret >= NSMaxRange(range),
-              !replacement.isEmpty, replacement.utf16.count <= 20,
+              !replacement.isEmpty, replacement.utf16.count <= (finding.rule == "Personal" ? 40 : 20),
               !replacement.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
         else { return nil }
         let value = input.value.replacingCharacters(in: span, with: replacement)

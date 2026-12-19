@@ -111,13 +111,13 @@ final class LlamaEngine {
                                     suitableForPause: visible || plausiblePair)
         guard visible else {
             if quiet { return prediction }
-            Log.shared.debug("v2: \"\(result.text)\" below threshold (conf \(String(format: "%.2f", result.confidence)) < \(String(format: "%.2f", threshold))) \(ms)ms\(cached ? " [cached]" : "")")
+            Log.shared.debug("v2: \(result.text.count) chars below threshold (conf \(String(format: "%.2f", result.confidence)) < \(String(format: "%.2f", threshold))) \(ms)ms\(cached ? " [cached]" : "")")
             Statistics.shared.record(.belowConfidence)
             return prediction
         }
         if quiet { return prediction }
         Statistics.shared.recordLatency(ms: ms)
-        Log.shared.debug("v2: \"\(result.text)\" conf \(String(format: "%.2f", result.confidence))\(result.followsHint ? " · from your writing" : "") · \(result.promptTokens) prompt tokens · \(ms)ms\(cached ? " [cached]" : "")")
+        Log.shared.debug("v2: \(result.text.count) chars conf \(String(format: "%.2f", result.confidence))\(result.followsHint ? " · from your writing" : "") · \(result.promptTokens) prompt tokens · \(ms)ms\(cached ? " [cached]" : "")")
         return prediction
     }
 

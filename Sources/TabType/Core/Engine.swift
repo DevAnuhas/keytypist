@@ -567,6 +567,8 @@ final class Engine {
     private var lastPickerPress: PickerPress?
     private var pickerTarget: PickerTarget?
     private var pickerAutomatic = false
+    private var pace = SuggestionTiming()
+    private var choicePause = ChoicePause()
     private var pickerTask: Task<Void, Never>?
     private var pickerTimer: DispatchWorkItem?
     private var pickerGeneration = 0
@@ -697,8 +699,12 @@ final class Engine {
                 guard !replacing, settings.alternativesAfterDelay, seed?.automatic == true else { return }
             }
         }
-        if automatic && review.visible { return }
-        cancelReview()
+        if automatic {
+            guard replacing ? !review.expanded : choicePause.allows(
+                at: ProcessInfo.processInfo.systemUptime, expanded: review.expanded) else { return }
+        }
+        // Do not erase an existing underline for a request that may return no choices.
+        if !automatic { cancelReview() }
         cancelPicker()
         pickerAutomatic = automatic
         pickerTarget = target
@@ -724,8 +730,9 @@ final class Engine {
         func continuations(_ words: [String]) -> [WordChoice] {
             words.compactMap { input.continuation($0, space: space, punctuation: punctuation) }
         }
-        if let seed {
-            presentChoices(continuations(seed.words), for: target, since: requestedAt)
+        let initial = continuations(seed?.words ?? [])
+        if !automatic || ChoicePause.useful(initial) {
+            presentChoices(initial, for: target, since: requestedAt)
         }
         pickerTask = Task { [weak self] in
             guard let self, !Task.isCancelled, self.pickerGeneration == generation else { return }
@@ -750,7 +757,7 @@ final class Engine {
                                                      after: String(context.right.prefix(300)), base: request)
                 words = synonyms.compactMap(input.replacement)
             } else {
-                if seed == nil || seed?.words.count == 1 {
+                if seed == nil || !ChoicePause.useful(initial) {
                     if let result = await model.predict(request), !automatic || result.suitableForPause {
                         words = continuations(result.words)
                     }
@@ -769,7 +776,10 @@ final class Engine {
                 self.cancelPicker()
                 return
             }
-            self.presentChoices(words, for: target, since: requestedAt)
+            let combined = initial + words
+            if !automatic || replacing || ChoicePause.useful(combined) {
+                self.presentChoices(combined, for: target, since: requestedAt)
+            }
             if !self.alternatives.isActive {
                 self.finishEmptyPicker(automatic: automatic,
                     message: model.isReady ? "No matching words" : "Choose a local model in Settings")
@@ -781,7 +791,10 @@ final class Engine {
         guard !words.isEmpty else { return }
         let first = !alternatives.isActive
         alternatives.show(words, caretRect: AccessibilityBridge.caretRect(of: target.element))
-        if first && alternatives.isActive { pickerStats.opened(after: Date().timeIntervalSince(start)) }
+        if first && alternatives.isActive {
+            cancelReview()
+            pickerStats.opened(after: Date().timeIntervalSince(start))
+        }
     }
 
     private func finishEmptyPicker(automatic: Bool, message: String) {
@@ -799,6 +812,7 @@ final class Engine {
         let automatic = pickerAutomatic
         let revision = privacyRevision
         pickerStats.chose(slot)
+        choicePause = ChoicePause()
         clearSuggestion()
         let generation = pickerGeneration
         DispatchQueue.main.async { [weak self] in
@@ -837,7 +851,7 @@ final class Engine {
                 self.buffer = String(expected.before.suffix(self.expectedLimit))
                 if target.input.selected.isEmpty {
                     self.acceptedInCurrentText = true
-                    Statistics.shared.recordAccepted(wordCount: 1)
+                    Statistics.shared.recordAccepted(wordCount: 1, characters: expected.before.count - target.input.before.count)
                     self.schedulePrediction()
                 }
             } else if attempt < 4 {
@@ -967,7 +981,7 @@ final class Engine {
                 self?.cancelSpelling()
                 self?.cancelReview()
             }
-        reviewSettings = settings.$proofreadAfterPause.combineLatest(settings.$proofreadKey)
+        reviewSettings = settings.$proofreadAfterPause.combineLatest(settings.$proofreadKey, settings.$writingRules, settings.$learnRejections)
             .dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.cancelReview()
                 self?.refreshHotKeys()
@@ -1114,6 +1128,21 @@ final class Engine {
             requestReview(in: target.element, automatic: false, snapshot: target)
             return .swallow
         }
+        if keyCode == 6, modifiers == .maskCommand, !hotKey, let undo = reviewUndo,
+           ProcessInfo.processInfo.systemUptime - undo.time <= 5 {
+            cancelSpelling()
+            clearSuggestion()
+            dropPendingEdits()
+            buffer = ""
+            spellingTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, !Task.isCancelled, self.privacyRevision == undo.revision,
+                      let current = self.pickerField(automatic: false, proofreading: true)?.0,
+                      current.sameDestination(as: undo.target), current.input.value == undo.edit.input.value else { return }
+                Statistics.shared.count(.undone)
+            }
+            return .passthrough
+        }
         if keyCode == 6, modifiers == .maskCommand, let undo = spellingUndo, !hotKey {
             // Observe the host's own Command-Z. Never synthesize another undo.
             cancelSpelling()
@@ -1125,7 +1154,7 @@ final class Engine {
                 guard let self, !Task.isCancelled, self.privacyRevision == undo.revision,
                       let (now, _) = self.pickerField(automatic: false),
                       now.sameDestination(as: undo.target), undo.edit.restoredByHost(now.input) else { return }
-                self.rejectedSpellings.insert(undo.edit.original)
+                self.rejectCorrection(undo.edit.original)
             }
             return .passthrough
         }
@@ -1147,7 +1176,12 @@ final class Engine {
         let submitting = !hotKey && Self.isReturn(keyCode)
         alternatives.waitingForInput = submitting
         let wasPicking = pickerTarget != nil
-        if wasPicking { pickerStats.record(alternatives.isActive ? .dismissed : .cancelled) }
+        if wasPicking {
+            pickerStats.record(alternatives.isActive ? .dismissed : .cancelled)
+            if pickerAutomatic, alternatives.isActive, pickerTarget?.input.selected.isEmpty == true {
+                choicePause.dismiss(at: ProcessInfo.processInfo.systemUptime)
+            }
+        }
         cancelPicker()
         if submitting {
             // Stop late selection, capture and prediction callbacks from
@@ -1267,6 +1301,7 @@ final class Engine {
     private func beforeEditDelivered() -> AXUIElement? {
         let element = AccessibilityBridge.focusedElement()
         gapBeforeLastKey = Date().timeIntervalSince(lastKeystrokeAt)
+        pace.edit(gap: gapBeforeLastKey)
         lastKeystrokeAt = Date()
         caretAnchor = element.flatMap { AccessibilityBridge.caretRect(of: $0) }
         pendingBaselineLen = element.flatMap { AccessibilityBridge.textLength(of: $0) }
@@ -1350,7 +1385,6 @@ final class Engine {
         if !isDeletion, currentSuggestion != nil, let remainder = session.typeThrough(chars) {
             // Move the ghost past the typed characters right away (their width in
             // the field's font); the settled caret then confirms the position.
-            pickerStats.record(.typedThrough)
             advanceChoices(by: chars, remainder: remainder)
             if !overlay.advance(typed: chars, remainder: remainder) { overlay.hide() }
             presentWhenSettled(suggestion: remainder, isNewSuggestion: false, allowWrap: shownAllowWrap)
@@ -1359,7 +1393,8 @@ final class Engine {
 
         // Any other edit invalidates the shown suggestion. Typing (not deleting)
         // keeps a running generation alive for splicing.
-        clearSuggestion(keepGeneration: !isDeletion)
+        if pace.cancelSuperseded && inFlight != nil { Statistics.shared.count(.coalesced) }
+        clearSuggestion(keepGeneration: !isDeletion && !pace.cancelSuperseded)
 
         let bundleId = AccessibilityBridge.frontmostBundleId()
         let policy = AppPolicyStore.policy(forBundleId: bundleId)
@@ -1622,11 +1657,11 @@ final class Engine {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
 
-        // Every app predicts as soon as the keystroke lands in the field: a newer
+        // Coalesce fast bursts before polling for the edit. A newer
         // keystroke cancels the generation in flight (the engine's request gate),
         // so mid-burst requests never queue up behind each other, and the
         // stale-result guard drops anything the field has moved past.
-        poll(0.02)
+        poll(pace.delay)
     }
 
     /// If the token just before the boundary is a known emoticon (":-)"), replace it
@@ -1677,8 +1712,9 @@ final class Engine {
                   CFEqual(field, target.element), target.input.selected.isEmpty,
                   snapshot == nil || snapshot == target else { return }
 
-            let protected = self.settings.spellingExceptions.union(self.rejectedSpellings)
-            let findings = await Proofreader.shared.check(target.input, exceptions: protected)
+            let protected = self.settings.protectedWords.union(self.rejectedSpellings)
+            let findings = await Proofreader.shared.check(target.input, exceptions: protected,
+                                                          preferences: self.settings.writingRules)
             guard !Task.isCancelled, self.privacyRevision == revision, self.pickerTarget == nil,
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else { return }
             let candidates = findings.filter { issue in
@@ -1694,6 +1730,7 @@ final class Engine {
             }
             var items = unmarked(candidates)
             guard !items.isEmpty || !automatic else { return }
+            if !items.isEmpty { Statistics.shared.count(.offered, by: items.count) }
             let frame = AccessibilityBridge.elementFrame(of: field)
             self.presentReview(items, target: target, index: automatic ? nil : 0,
                                automatic: automatic, revision: revision)
@@ -1724,17 +1761,21 @@ final class Engine {
     }
 
     private func presentReview(_ items: [Finding], target: PickerTarget, index: Int?,
-                               automatic: Bool, revision: PrivacyRevision, mode: ReviewPanel.Mode = .card) {
+                               automatic: Bool, revision: PrivacyRevision, mode: ReviewPanel.Mode = .card,
+                               paragraph: Bool = false) {
         rewriteTask?.cancel()
         rewriteTask = nil
         let item = index.flatMap { items.indices.contains($0) ? items[$0] : nil }
-        let source = index == nil ? nil : RewriteSource(target.input, at: item?.location ?? target.input.range.location)
+        let location = item?.location ?? target.input.range.location
+        let sentence = index == nil ? nil : RewriteSource(target.input, at: location)
+        let full = index == nil ? nil : RewriteSource(target.input, at: location, wholeParagraph: true)
+        let source = paragraph || sentence == nil ? full : sentence
         let page: ReviewPanel.Mode = items.isEmpty && source != nil && mode == .card ? .styles : mode
         let selected = items.isEmpty && source == nil ? nil : index
         if selected != nil { clearSuggestion() }
         let models = router.llama.models
         review.show(items, at: selected, field: target.element, mode: page, source: source,
-                    modelReady: models.isLoaded) { [weak self] action in
+                    modelReady: models.isLoaded, canSwitch: sentence != nil && full != nil) { [weak self] action in
             guard let self else { return }
             guard self.privacyRevision == revision,
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else {
@@ -1743,7 +1784,7 @@ final class Engine {
             }
             @MainActor func show(_ next: ReviewPanel.Mode) {
                 self.presentReview(items, target: target, index: index, automatic: automatic,
-                                   revision: revision, mode: next)
+                                   revision: revision, mode: next, paragraph: paragraph)
             }
             switch action {
             case .open(let next):
@@ -1752,15 +1793,20 @@ final class Engine {
             case .details: show(page == .explanation ? .card : .explanation)
             case .overview: show(page == .overview ? .card : .overview)
             case .styles: show(.styles)
+            case .switchScope:
+                self.presentReview(items, target: target, index: index, automatic: automatic,
+                                   revision: revision, mode: .styles, paragraph: !paragraph)
             case .close: self.cancelReview()
             case .protect:
                 self.cancelReview()
                 if let word = item?.exception { self.settings.spellingExceptions.insert(word) }
             case .ignore:
                 guard let item, let index else { return }
+                Statistics.shared.count(.ignored)
+                if item.label == "Spelling", let word = item.exception { self.settings.rejected(word) }
                 self.ignoredIssues.insert(item.dismissalKey)
                 let remaining = items.filter { $0.dismissalKey != item.dismissalKey }
-                if remaining.isEmpty {
+                if remaining.isEmpty || revision != self.privacyRevision {
                     self.cancelReview()
                 } else {
                     self.presentReview(remaining, target: target, index: min(index, remaining.count - 1),
@@ -1771,8 +1817,10 @@ final class Engine {
                 show(.writing(style))
                 let request = models.inference.beginRequest()
                 self.rewriteTask = Task { [weak self] in
-                    let result = try? await models.inference.rewrite(source.text, style: style, template: template,
-                                                                    requestID: request)
+                    let result = await source.proposal(style: style) { sentence in
+                        try? await models.inference.rewrite(sentence, style: style, template: template,
+                                                           requestID: request)
+                    }
                     guard !Task.isCancelled, let self else { return }
                     guard self.privacyRevision == revision,
                           self.pickerField(automatic: automatic, proofreading: true)?.0 == target
@@ -1785,12 +1833,12 @@ final class Engine {
                         next = .unavailable(style)
                     }
                     self.presentReview(items, target: target, index: index, automatic: automatic,
-                                       revision: revision, mode: next)
+                                       revision: revision, mode: next, paragraph: paragraph)
                 }
             case .applyRewrite:
                 guard case .preview(_, let proposal) = page,
                       let edit = source?.edit(in: target.input, proposal: proposal) else { return }
-                self.applyReview(edit, to: target, automatic: automatic, revision: revision, recheck: false)
+                self.applyReview(edit, to: target, automatic: automatic, revision: revision, recheck: false, rewrite: true)
             case .apply(let option):
                 guard let item, let edit = CheckedEdit(input: target.input, finding: item, option: option) else { return }
                 self.applyReview(edit, to: target, automatic: automatic, revision: revision, recheck: items.count > 1)
@@ -1800,7 +1848,7 @@ final class Engine {
     }
 
     private func applyReview(_ edit: CheckedEdit, to target: PickerTarget, automatic: Bool,
-                             revision: PrivacyRevision, recheck: Bool) {
+                             revision: PrivacyRevision, recheck: Bool, rewrite: Bool = false) {
         cancelReview()
         cancelSpelling()
         clearSuggestion()
@@ -1816,6 +1864,12 @@ final class Engine {
                 return current.input
             }
             guard !Task.isCancelled, success else { return }
+            Statistics.shared.count(rewrite ? .rewritten : .corrected)
+            self.reviewUndo = (target, edit, revision, ProcessInfo.processInfo.systemUptime)
+            self.undoExpiry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { self?.reviewUndo = nil }
+            }
             self.buffer = String(edit.result.before.suffix(self.expectedLimit))
             if recheck, let updated = self.pickerField(automatic: automatic, proofreading: true)?.0,
                updated.sameDestination(as: target), updated.input == edit.result {
@@ -1834,6 +1888,8 @@ final class Engine {
     }
     private var spellingGeneration = 0
     private var spellingTask: Task<Void, Never>?
+    private var undoExpiry: Task<Void, Never>?
+    private var reviewUndo: (target: PickerTarget, edit: CheckedEdit, revision: PrivacyRevision, time: TimeInterval)?
     private var spellingUndo: PendingSpelling?
     private var rejectedSpellings = Set<String>()
     private var spellingSettings: AnyCancellable?
@@ -1843,10 +1899,18 @@ final class Engine {
         spellingTask?.cancel()
         spellingTask = nil
         spellingUndo = nil
+        undoExpiry?.cancel()
+        reviewUndo = nil
+    }
+
+    private func rejectCorrection(_ word: String) {
+        Statistics.shared.count(.undone)
+        rejectedSpellings.insert(word)
+        settings.rejected(word)
     }
 
     private func protectsSpelling(_ word: String, partial: Bool = false) -> Bool {
-        SpellingPolicy.protected(word, exceptions: settings.spellingExceptions,
+        SpellingPolicy.protected(word, exceptions: settings.protectedWords,
                                  rejected: rejectedSpellings, partial: partial)
     }
 
@@ -1872,7 +1936,7 @@ final class Engine {
                 guard undo.revision == revision, undo.language == language,
                       target.sameDestination(as: undo.target), let edit = undo.edit.undo(target.input) else { return }
                 if await self.applySpelling(edit, to: target) {
-                    self.rejectedSpellings.insert(undo.edit.original)
+                    self.rejectCorrection(undo.edit.original)
                 }
                 return
             }
@@ -1885,6 +1949,7 @@ final class Engine {
                   currentPolicy.autocorrectOverride ?? self.settings.autocorrectEnabled,
                   let edit = SpellingEdit(input: target.input, word: word, fix: fix) else { return }
             if await self.applySpelling(edit, to: target) {
+                Statistics.shared.count(.automatic)
                 self.spellingUndo = PendingSpelling(target: target, edit: edit, revision: revision, language: language)
                 try? await Task.sleep(for: .seconds(4))
                 if !Task.isCancelled { self.spellingUndo = nil }
@@ -2285,9 +2350,6 @@ final class Engine {
               let focused = AccessibilityBridge.focusedElement(), CFEqual(focused, requestedElement) else { return }
         let raw = result?.text
         let elapsedMs = (DispatchTime.now().uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1_000_000
-        if settings.verboseLog {
-            Log.shared.debug("predict raw model output (pre-post-processing): \(raw.map { "\"\($0)\"" } ?? "nil")")
-        }
         // nil: superseded by newer input, below the confidence bar, or nothing likely.
         guard let raw, !raw.isEmpty else {
             if let result, result.suitableForPause, currentSuggestion == nil {
@@ -2333,7 +2395,7 @@ final class Engine {
         // suggestion — show the rest of it for the text as it is now.
         var requestedInput = ctxInput
         if let tail = Engine.splice(suggestion, requested: ctxInput, current: fresh.input) {
-            Log.shared.debug("predict -> spliced \"\(suggestion)\" → \"\(tail)\" after typing ahead")
+            Log.shared.debug("predict -> spliced \(tail.count) chars after typing ahead")
             suggestion = tail
             requestedInput = fresh.input
         }
@@ -2359,7 +2421,7 @@ final class Engine {
             return
         }
 
-        Log.shared.debug("predict -> \"\(suggestion)\" (\(elapsedMs)ms)")
+        Log.shared.debug("predict -> \(suggestion.count) chars (\(elapsedMs)ms)")
         // Wrapped (multi-line) ghost is only safe when nothing follows the caret —
         // otherwise the wrapped lines paint over the user's own text below.
         let allowWrap = req.afterCursor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2392,7 +2454,7 @@ final class Engine {
             guard self.privacyRevision == revision, self.lookahead?.input == entry.input,
                   self.lookahead?.after == suggestion else { return }
             self.lookahead?.text = text ?? ""
-            if let text { Log.shared.debug("lookahead: after \"\(suggestion)\" → \"\(text)\"") }
+            if let text { Log.shared.debug("lookahead: \(text.count) chars") }
         }
     }
 
@@ -2682,7 +2744,7 @@ final class Engine {
             Log.shared.debug("accept: nothing to accept")
             return false
         }
-        Log.shared.debug("accept: \"\(toInsert)\" (rest \"\(remainder)\")")
+        Log.shared.debug("accept: \(toInsert.count) chars")
 
         // Accepting the last word: the lookahead (when ready) is what comes next.
         var next: String?
@@ -2691,7 +2753,7 @@ final class Engine {
             next = text
             session.register(text, isNew: true)
             Statistics.shared.recordShown()
-            Log.shared.debug("predict -> \"\(text)\" [lookahead] (0ms)")
+            Log.shared.debug("predict -> \(text.count) chars [lookahead] (0ms)")
         }
         let shownNext = next ?? remainder
         // Slide the rest of the ghost (or the next words) to where the inserted text
@@ -2714,7 +2776,7 @@ final class Engine {
         let insertPolicy = AppPolicyStore.policy(forBundleId: AccessibilityBridge.frontmostBundleId())
         acceptedInCurrentText = true
         let wordCount = toInsert.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
-        Statistics.shared.recordAccepted(wordCount: max(wordCount, toInsert.isEmpty ? 0 : 1))
+        Statistics.shared.recordAccepted(wordCount: max(wordCount, toInsert.isEmpty ? 0 : 1), characters: toInsert.count)
 
         // Snapshot the pre-insertion field length so the speculative re-prediction
         // below can wait until the WHOLE insert has landed in the AX tree —

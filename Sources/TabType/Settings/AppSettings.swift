@@ -58,6 +58,40 @@ final class AppSettings: ObservableObject {
     @Published var autocorrectEnabled: Bool {
         didSet { defaults.set(autocorrectEnabled, forKey: Keys.autocorrectEnabled) }
     }
+    // Device only. No rule or rejection history enters SyncedSettings.
+    @Published var writingRules: [WritingRule] = [] {
+        didSet {
+            defaults.set(try? JSONEncoder().encode(writingRules), forKey: Keys.writingRules)
+            privacyRevision = UUID()
+        }
+    }
+    @Published var learnRejections = false {
+        didSet {
+            defaults.set(learnRejections, forKey: Keys.learnRejections)
+            if !learnRejections { rejections = [:] }
+            privacyRevision = UUID()
+        }
+    }
+    @Published private(set) var rejections: [String: Int] = [:] {
+        didSet {
+            defaults.set(rejections, forKey: Keys.rejections)
+            privacyRevision = UUID()
+        }
+    }
+    var learnedWords: Set<String> { Set(rejections.filter { $0.value >= 2 }.keys) }
+    var protectedWords: Set<String> {
+        spellingExceptions.union(learnedWords)
+    }
+
+    func rejected(_ word: String) {
+        guard learnRejections, SpellingPolicy.eligible(word),
+              rejections.count < 100 || rejections[word] != nil else { return }
+        rejections[word] = min(2, (rejections[word] ?? 0) + 1)
+    }
+
+    func forget(_ word: String) { rejections.removeValue(forKey: word) }
+    func clearRejections() { rejections.removeAll() }
+
     @Published var spellingExceptions: Set<String> {
         didSet { defaults.set(spellingExceptions.sorted(), forKey: Keys.spellingExceptions) }
     }
@@ -227,10 +261,17 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    /// Write verbose diagnostics to the log file.
+    private var loggingTimer: Task<Void, Never>?
+    /// A short diagnostic window, never restored on launch.
     @Published var verboseLog: Bool {
         didSet {
-            defaults.set(verboseLog, forKey: Keys.verboseLog)
+            loggingTimer?.cancel()
+            if verboseLog {
+                loggingTimer = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(900))
+                    if !Task.isCancelled { self?.verboseLog = false }
+                }
+            }
             Log.shared.verbose = verboseLog
         }
     }
@@ -273,10 +314,16 @@ final class AppSettings: ObservableObject {
         } else {
             appOverrides = [:]
         }
-        verboseLog = defaults.object(forKey: Keys.verboseLog) as? Bool ?? false
+        verboseLog = false
         emojiEnabled = defaults.object(forKey: Keys.emojiEnabled) as? Bool ?? true
         macrosEnabled = defaults.object(forKey: Keys.macrosEnabled) as? Bool ?? true
         autocorrectEnabled = defaults.object(forKey: Keys.autocorrectEnabled) as? Bool ?? true
+        learnRejections = defaults.bool(forKey: Keys.learnRejections)
+        if defaults.bool(forKey: Keys.learnRejections) { rejections = defaults.dictionary(forKey: Keys.rejections) as? [String: Int] ?? [:] }
+        if let data = defaults.data(forKey: Keys.writingRules),
+           let rules = try? JSONDecoder().decode([WritingRule].self, from: data) {
+            writingRules = Array(rules.filter { $0.valid }.prefix(100))
+        }
         spellingExceptions = Set(defaults.stringArray(forKey: Keys.spellingExceptions) ?? [])
         skipOnTypo = defaults.object(forKey: Keys.skipOnTypo) as? Bool ?? true
         emoticonsEnabled = defaults.object(forKey: Keys.emoticonsEnabled) as? Bool ?? true
@@ -363,10 +410,12 @@ final class AppSettings: ObservableObject {
         static let recordWithoutAccepts = "recordWithoutAccepts"
         static let disabledDomains = "disabledDomains"
         static let appOverrides = "appOverrides"
-        static let verboseLog = "verboseLog"
         static let emojiEnabled = "emojiEnabled"
         static let macrosEnabled = "macrosEnabled"
         static let autocorrectMode = "autocorrectMode"
+        static let writingRules = "writingRules"
+        static let learnRejections = "learnRejections"
+        static let rejections = "spellingRejections"
         static let spellingExceptions = "spellingExceptions"
         static let autocorrectEnabled = "autocorrectEnabled"
         static let skipOnTypo = "skipOnTypo"

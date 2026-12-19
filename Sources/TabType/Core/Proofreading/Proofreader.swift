@@ -17,7 +17,7 @@ struct Finding: Decodable, Equatable, Sendable {
 
     var kind: Kind {
         switch category {
-        case "Redundancy", "Readability", "Style", "Enhancement": return .suggestion
+        case "Direct", "Uncertain", "Formal", "Terminology", "Redundancy", "Readability", "Style", "Enhancement": return .suggestion
         default: return .correction
         }
     }
@@ -36,6 +36,8 @@ struct Finding: Decodable, Equatable, Sendable {
         return SpellingPolicy.eligible(word) ? word : nil
     }
     var label: String {
+        if rule == "Personal" { return category }
+        if ["Direct", "Uncertain", "Formal"].contains(category) { return "Tone · " + category }
         if rule == "ModalOf" || rule == "LetsConfusion" { return "Grammar" }
         switch category {
         case "Redundancy": return "Conciseness"
@@ -68,9 +70,10 @@ actor Proofreader {
         return (paragraph, offset)
     }
 
-    func check(_ input: PickerText, exceptions: Set<String>) async -> [Finding] {
+    func check(_ input: PickerText, exceptions: Set<String>, preferences: [WritingRule] = []) async -> [Finding] {
         guard !Task.isCancelled, let (paragraph, offset) = Self.paragraph(input) else { return [] }
-        let bytes = Array(paragraph.utf8)
+        let prose = Prose(paragraph)
+        let bytes = Array(prose.masked.utf8)
         guard let raw = bytes.withUnsafeBufferPointer({ kt_review($0.baseAddress, $0.count) }) else { return [] }
         defer { kt_free_review(raw) }
         guard !Task.isCancelled, let issues = try? JSONDecoder().decode(
@@ -79,19 +82,22 @@ actor Proofreader {
         var results = [Finding]()
         // Reserve spans for corrections before considering optional wording,
         // even when a longer style suggestion starts earlier in the text.
-        for var issue in issues.sorted(by: {
+        let local = WritingRules.findings(in: prose.masked, preferences: preferences)
+        for var issue in (local + issues).sorted(by: {
+            if ($0.rule == "Personal") != ($1.rule == "Personal") { return $0.rule == "Personal" }
             if $0.kind != $1.kind { return $0.kind == .correction }
             return ($0.location, $0.length, $0.rule) < ($1.location, $1.length, $1.rule)
         }) {
+            guard !prose.overlaps(issue.range) else { continue }
             issue.location += offset
             guard !Task.isCancelled, let span = Range(issue.range, in: input.value),
                   input.value[span] == issue.original,
                   !results.contains(where: { NSIntersectionRange($0.range, issue.range).length > 0 }),
                   !issue.original.split(whereSeparator: { !$0.isLetter }).contains(where: { exceptions.contains($0.lowercased()) }),
-                  !issue.original.contains(where: { $0.isNumber }),
-                  !issue.original.split(separator: " ").contains(where: { $0.dropFirst().contains(where: { $0.isUppercase }) }),
+                  issue.rule == "Personal" || !issue.original.contains(where: { $0.isNumber }),
+                  issue.rule == "Personal" || !issue.original.split(separator: " ").contains(where: { $0.dropFirst().contains(where: { $0.isUppercase }) }),
                   CheckedEdit(input: input, finding: issue) != nil else { continue }
-            if let word = issue.exception, await MainActor.run(body: { NSSpellChecker.shared.hasLearnedWord(word) }) {
+            if issue.rule != "Personal", let word = issue.exception, await MainActor.run(body: { NSSpellChecker.shared.hasLearnedWord(word) }) {
                 continue
             }
             results.append(issue)
@@ -111,6 +117,7 @@ actor Proofreader {
                   token.endIndex == paragraph.endIndex || paragraph[token.endIndex].isWhitespace ||
                   ".,;:!?".contains(paragraph[token.endIndex]) else { continue }
             let range = NSRange(token.startIndex..<token.endIndex, in: paragraph)
+            guard !prose.overlaps(range) else { continue }
             let location = offset + range.location
             let absolute = NSRange(location: location, length: range.length)
             guard !results.contains(where: { NSIntersectionRange(absolute, $0.range).length > 0 }) else { continue }
@@ -127,13 +134,15 @@ actor Proofreader {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard trimmed.contains(where: { $0.isWhitespace }),
               !["/", "$", "#", ">", "func ", "let ", "var ", "const ", "import "].contains(where: trimmed.hasPrefix),
-              text.rangeOfCharacter(from: CharacterSet(charactersIn: "`{}<>_=\\@")) == nil,
-              !text.contains("://"), !text.lowercased().contains("www."),
-              text.range(of: #"\b[\w-]+\.[a-zA-Z]{2,}(?:/|\b)"#, options: .regularExpression) == nil,
-              text.unicodeScalars.allSatisfy({ !$0.properties.isAlphabetic || $0.value <= 0x024F })
+              !trimmed.hasPrefix("```") else { return false }
+        let visible = NSMutableString(string: text)
+        for range in Prose(text).ranges.reversed() { visible.replaceCharacters(in: range, with: " ") }
+        let words = visible as String
+        guard !words.contains(" = "), !words.contains(" => "), words.contains(where: \.isLetter),
+              words.unicodeScalars.allSatisfy({ !$0.properties.isAlphabetic || $0.value <= 0x024F })
         else { return false }
-        if text.split(whereSeparator: { $0.isWhitespace }).count >= 5,
-           let language = NLLanguageRecognizer.dominantLanguage(for: text), language != .english { return false }
+        if words.split(whereSeparator: { $0.isWhitespace }).count >= 5,
+           let language = NLLanguageRecognizer.dominantLanguage(for: words), language != .english { return false }
         return true
     }
 }
