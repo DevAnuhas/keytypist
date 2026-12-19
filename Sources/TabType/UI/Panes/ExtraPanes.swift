@@ -82,7 +82,7 @@ struct TextToolsPane: View {
                         .foregroundStyle(Finding.Kind.suggestion.ink(colorScheme))
                 }.font(.caption.weight(.medium))
                 Text(settings.proofreadKey.isSet
-                     ? "Press \(settings.proofreadKey.displayString) to review a paragraph or rewrite a sentence on your Mac. Tab applies, Shift + Tab moves to the next suggestion, and Esc closes."
+                     ? "Press \(settings.proofreadKey.displayString) to review a paragraph or rewrite a sentence or paragraph on your Mac. Tab applies, Shift + Tab moves to the next suggestion, and Esc closes."
                      : "Click an underline to review this paragraph on your Mac, or set a shortcut in Shortcuts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -118,6 +118,7 @@ struct TextToolsPane: View {
                 Text("Pauses completions only for likely typos. Words on your Never correct list still get completions.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            DictionarySection()
             Section("Macros") {
                 Toggle("Inline macros", isOn: $settings.macrosEnabled)
                 Text("Type `/` then a command and press Tab:")
@@ -430,14 +431,26 @@ struct StatisticsPane: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Usage") {
+                LabeledContent("Characters saved (estimated)", value: String(stats.total(.saved)))
                 LabeledContent("Words completed", value: "\(stats.wordsCompleted)")
                 LabeledContent("Suggestions shown", value: "\(stats.suggestionsShown)")
                 LabeledContent("Suggestions accepted", value: "\(stats.suggestionsAccepted)")
                 LabeledContent("Acceptance rate", value: percent(stats.acceptanceRate))
                 LabeledContent("Accepted one word / several words",
                                value: "\(stats.singleWordAccepts) / \(stats.multiWordAccepts)")
-                LabeledContent("Response time (typical / slowest 5%)",
+                LabeledContent("Model time (median / 95th percentile)",
                                value: stats.latencyPercentiles.map { "\($0.p50) ms / \($0.p95) ms" } ?? "—")
+            }
+            Section("Writing help") {
+                LabeledContent("Typos fixed automatically", value: String(stats.total(.automatic)))
+                LabeledContent("Review suggestions offered", value: String(stats.total(.offered)))
+                LabeledContent("Review suggestions applied", value: String(stats.total(.corrected)))
+                LabeledContent("Suggestions ignored", value: String(stats.total(.ignored)))
+                LabeledContent("Rewrites applied", value: String(stats.total(.rewritten)))
+                LabeledContent("Verified immediate undos", value: String(stats.total(.undone)))
+                LabeledContent("Predictions stopped during fast typing", value: String(stats.total(.coalesced)))
+                Text("Since 2.10. Characters count accepted completion text. Undo counts only immediate reversals KeyTypist can verify in the editor.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Suggestion Funnel") {
                 LabeledContent("Show rate", value: percent(stats.showRate))

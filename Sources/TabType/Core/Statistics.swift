@@ -45,8 +45,21 @@ final class Statistics: ObservableObject {
     /// Time from request to suggestion for the most recent shown suggestions.
     @Published private(set) var latencySamples: [Int]
 
+    enum Activity: String, CaseIterable {
+        case saved, automatic, corrected, rewritten, undone, ignored, offered, coalesced
+    }
+
+    @Published private(set) var activity: [String: Int]
+    func count(_ event: Activity, by amount: Int = 1) {
+        activity[event.rawValue, default: 0] += max(0, amount)
+        defaults.set(activity, forKey: Keys.activity)
+    }
+
+    func total(_ event: Activity) -> Int { activity[event.rawValue, default: 0] }
+
     private let defaults: UserDefaults
     private enum Keys {
+        static let activity = "stat_writingActivity"
         static let shown = "stat_suggestionsShown"
         static let accepted = "stat_suggestionsAccepted"
         static let words = "stat_wordsCompleted"
@@ -58,6 +71,7 @@ final class Statistics: ObservableObject {
 
     init(defaults: UserDefaults = AppPreferences.current) {
         self.defaults = defaults
+        activity = defaults.dictionary(forKey: Keys.activity) as? [String: Int] ?? [:]
         suggestionsShown = defaults.integer(forKey: Keys.shown)
         suggestionsAccepted = defaults.integer(forKey: Keys.accepted)
         wordsCompleted = defaults.integer(forKey: Keys.words)
@@ -100,7 +114,8 @@ final class Statistics: ObservableObject {
         persist()
     }
 
-    func recordAccepted(wordCount: Int) {
+    func recordAccepted(wordCount: Int, characters: Int = 0) {
+        count(.saved, by: characters)
         suggestionsAccepted += 1
         wordsCompleted += wordCount
         if wordCount > 1 { multiWordAccepts += 1 } else { singleWordAccepts += 1 }
@@ -129,6 +144,8 @@ final class Statistics: ObservableObject {
     }
 
     func reset() {
+        activity = [:]
+        defaults.removeObject(forKey: Keys.activity)
         suggestionsShown = 0
         suggestionsAccepted = 0
         wordsCompleted = 0

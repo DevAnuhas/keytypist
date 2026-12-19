@@ -11,7 +11,7 @@ final class PickerDiagnostics: ObservableObject {
         case partial = "Partial words", boundary = "Next words", selected = "Selections"
         case opened = "Pickers shown", empty = "No choices", cancelled = "Cancelled requests"
         case stale = "Changed targets", conflict = "Shortcut conflicts", dismissed = "Dismissed"
-        case typedThrough = "Typed through", confirmed = "Confirmed edits", failed = "Failed edits"
+        case confirmed = "Confirmed edits", failed = "Failed edits"
         case unknown = "Unverified edits"
     }
 

@@ -6,7 +6,7 @@ import TabTypeKit
 @MainActor final class ReviewPanel {
     enum Action: Equatable {
         case open(Int), apply(Int), ignore, protect, details, overview, close
-        case styles, rewrite(RewriteStyle), applyRewrite
+        case styles, switchScope, rewrite(RewriteStyle), applyRewrite
     }
 
     enum Mode: Equatable {
@@ -24,10 +24,13 @@ import TabTypeKit
     /// Only an explicitly opened card owns keys. Return and digits always
     /// belong to the editor. Never use the observation tap to accept an edit.
     static func shortcuts(index: Int, total: Int, canProtect: Bool, choices: Int = 1,
-                          mode: Mode = .card, canRewrite: Bool = true) -> [KeyBinding: Action] {
+                          mode: Mode = .card, canRewrite: Bool = true, canSwitch: Bool = false) -> [KeyBinding: Action] {
         var keys: [KeyBinding: Action] = [.escape: .close]
         let chord: CGEventFlags = [.maskControl, .maskAlternate]
         if canRewrite { keys[KeyBinding(keyCode: 15, flags: chord)] = .rewrite(.concise) }
+        if canSwitch && (mode == .styles || mode.style != nil) {
+            keys[KeyBinding(keyCode: 15, flags: chord.union(.maskShift))] = .switchScope
+        }
         if let style = mode.style {
             keys[.shiftTab] = .rewrite(style.next)
             if case .preview = mode { keys[.tab] = .applyRewrite }
@@ -69,7 +72,7 @@ import TabTypeKit
     }
 
     func show(_ findings: [Finding], at index: Int?, field: AXUIElement,
-              mode: Mode = .card, source: RewriteSource? = nil, modelReady: Bool = false,
+              mode: Mode = .card, source: RewriteSource? = nil, modelReady: Bool = false, canSwitch: Bool = false,
               action: @escaping (Action) -> Void) {
         hide()
         let frame = AccessibilityBridge.elementFrame(of: field)
@@ -87,7 +90,7 @@ import TabTypeKit
             guard let rect = item.flatMap(bounds) ?? caret ?? frame else { return }
             if let source, mode == .styles || mode.style != nil {
                 present(RewriteCard(source: source, mode: mode, back: item.map { _ in index },
-                                    modelReady: modelReady, action: action), by: rect)
+                                    modelReady: modelReady, canSwitch: canSwitch, action: action), by: rect)
             } else if item != nil {
                 present(ReviewCard(items: findings, index: index, mode: mode, canRewrite: source != nil,
                                    action: action), by: rect)
@@ -97,7 +100,7 @@ import TabTypeKit
                 perform = action
                 bindings = Self.shortcuts(index: index, total: findings.count, canProtect: item?.exception != nil,
                                           choices: item?.choices.count ?? 0, mode: mode,
-                                          canRewrite: source != nil && modelReady)
+                                          canRewrite: source != nil && modelReady, canSwitch: canSwitch)
             }
             return
         }

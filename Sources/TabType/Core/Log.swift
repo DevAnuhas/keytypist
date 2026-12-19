@@ -5,7 +5,7 @@ import TabTypeKit
 /// debugger. Writes to Keytypist's own log directory. Verbose entries are
 /// gated by `verbose` so normal runs stay quiet. The file is capped: past
 /// `maxBytes` its newest `keptBytes` move to keytypist.1.log and it starts over,
-/// so the log (which holds typed text when verbose) never piles up.
+/// so the log stays bounded.
 final class Log: @unchecked Sendable {
     static let shared = Log()
 
@@ -24,7 +24,8 @@ final class Log: @unchecked Sendable {
         url = directory.appendingPathComponent("keytypist.log")
         previousURL = directory.appendingPathComponent("keytypist.1.log")
         formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss.SSS"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
     }
 
     static var fileURL: URL { shared.url }

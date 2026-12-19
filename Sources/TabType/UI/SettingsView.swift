@@ -644,7 +644,7 @@ struct AdvancedSettingsView: View {
             }
             Section("Diagnostics") {
                 Toggle("Verbose logging", isOn: $settings.verboseLog)
-                Text("Verbose logs include snippets of what you type. Keep it off unless you're reporting a bug.")
+                Text("Turns off after 15 minutes or at quit. Includes app identifiers and timings. Older logs may contain writing. Use Delete Logs to remove them.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("Open Log in Console") {

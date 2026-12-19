@@ -31,7 +31,7 @@ Press **⌃⌥P** to review the English paragraph at the caret. Red marks correc
 - Choose **Rewrite** to preview a **Concise**, **Friendly** or **Professional** version of the sentence containing the issue. If there are no issues, **⌃⌥P** offers rewrites at the caret. With the card open, **⌃⌥R** requests a concise rewrite. **Shift + Tab** changes style. Check the meaning before choosing **Replace** or pressing **Tab**.
 - **Esc** closes the card. **Return** stays with your editor.
 
-Rewrites use the local model selected in KeyTypist and only run on request. They work on one English sentence up to 240 UTF-16 units. Results can change meaning or be unavailable. Other proofreading features work without a model.
+Rewrites use the local model selected in KeyTypist and only run on request. Choose **Paragraph** or press **⌃⌥⇧R** in Rewrite to compare a short paragraph with its revision. Red highlights removals and green highlights additions. KeyTypist checks each sentence separately and leaves unsupported edits unchanged. The limit is five sentences, 240 UTF-16 units per sentence and 600 in total. Rewrites skip passages containing protected tokens. Results can change meaning or be unavailable. Other proofreading features work without a model.
 
 KeyTypist underlines issues after a pause by default. Click an underline to review it. For manual checks only, turn off **Settings → Text Tools → Underline issues after a pause**. Your choice is saved on this Mac.
 
@@ -39,13 +39,17 @@ If an editor reports a visible spelling or grammar mark over the same text, KeyT
 
 When the editor cannot position an underline reliably, look for a small review button near the field. These checks run on your Mac using [Harper](https://github.com/Automattic/harper) and local spelling tools. **Fix typos automatically** is a separate switch.
 
-Proofreading requires an accessible, editable field and checks a single English paragraph of up to 1,200 UTF-16 units. It skips selections, passwords, recognized search and address fields, terminals and many code-like passages. Some editors cannot expose the text or select the requested range. Grammar suggestions can be incomplete or mistaken.
+Proofreading requires an accessible, editable field and checks a single English paragraph of up to 1,200 UTF-16 units. It skips selections, passwords, recognized search and address fields, terminals and many code-like passages. It can check the prose around links, addresses and inline code. Word choice and tone suggestions use specific English patterns and always need approval. Some editors cannot expose the text or select the requested range. Grammar suggestions can be incomplete or mistaken.
+
+In **Text Tools → Personal dictionary**, choose terminology or style and enter the current wording and your preferred replacement. Rules stay on this Mac. Turn on **Remember rejected spellings** to save rejected words locally. Two spelling dismissals or verified autocorrect reversals protect the word. Forget individual entries or switch off learning to clear the list. An immediate reversal still protects a word for the rest of the session.
+
+**Statistics** shows estimated characters saved, model latency and confirmed changes and immediate undos. Verbose diagnostics switch off after 15 minutes or at quit. Use **Advanced → Delete Logs** to remove any writing logged by older versions.
 
 ## Word choices
 
 Press **⌃⌥Space** to ask for alternatives, or select up to three words first to suggest replacements. Click a word or press its displayed number to choose it. For example, at `Hello wor`, choosing **1 world** inserts only `ld`. Escape closes the list.
 
-In **Settings → Text Tools**, you can turn on alternatives after a pause and synonyms for a selected word independently. Both start off. KeyTypist needs a readable field and a stable caret or selection. If no choice fits, the automatic list stays closed. **Settings → Advanced → Word choices** shows local counts and wait times for this session.
+In **Settings → Text Tools**, you can turn on alternatives after a pause and synonyms for a selected word independently. Both start off. KeyTypist needs a readable field and a stable caret or selection. The automatic continuation list needs two distinct choices. After two dismissals it rests for 45 seconds. You can still use the shortcut or select a word. **Settings → Advanced → Word choices** shows local counts and wait times for this session.
 
 ## Develop
 

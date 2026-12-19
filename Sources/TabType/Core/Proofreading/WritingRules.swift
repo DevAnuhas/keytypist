@@ -1,0 +1,107 @@
+import Foundation
+
+/// Mask tokens without shifting UTF-16 offsets. Never accept an edit across a mask.
+struct Prose {
+    private static let protected = try! NSRegularExpression(
+        pattern: #"(?i)\x60[^\x60]*(?:\x60|$)|(?:\w+://|www\.)[^\s]+|[\w.+-]+@[\w.-]+|\b(?:[\w-]+\.)+[a-z]{2,}\b(?:/\S*)?|[\w.]+\([^()]*\)|<[^>]*>|\{[^}]*\}|\S+[_@=\\/#$]\S*|[_@=\\/#$]\S+"#)
+    let masked: String
+    let ranges: [NSRange]
+
+    init(_ text: String) {
+        ranges = Self.protected.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).map(\.range)
+        let copy = NSMutableString(string: text)
+        for range in ranges.reversed() {
+            copy.replaceCharacters(in: range, with: String(repeating: "x", count: range.length))
+        }
+        masked = copy as String
+    }
+
+    func overlaps(_ range: NSRange) -> Bool {
+        ranges.contains { NSIntersectionRange($0, range).length > 0 }
+    }
+}
+
+struct WritingRule: Codable, Equatable, Sendable {
+    enum Kind: String, Codable { case term = "Terminology", style = "Style" }
+    let original: String
+    let preferred: String
+    let kind: Kind
+
+    var valid: Bool {
+        original != preferred && [original, preferred].allSatisfy { value in
+            (1...40).contains(value.utf16.count) && value.first?.isLetter == true &&
+            value.last?.isWhitespace == false && value.allSatisfy { $0.isLetter || $0.isNumber || " '-’".contains($0) }
+        }
+    }
+}
+
+enum WritingRules {
+    private struct Pattern {
+        let expression: NSRegularExpression
+        let replacement: String
+        let label: String
+        let message: String
+
+        init(_ pattern: String, _ replacement: String, _ label: String, _ message: String) {
+            expression = try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+            self.replacement = replacement
+            self.label = label
+            self.message = message
+        }
+    }
+
+    // Only offer these constructions for review. Never auto-replace real words.
+    private static let patterns = [
+        Pattern(#"\b(your)(?= (?:going to|doing well|absolutely right|about to|supposed to|invited to)\b)"#,
+                "you're", "WordChoice", "Use the contraction for “you are” here."),
+        Pattern(#"\b(you['’]re)(?= (?:account|address|feedback|order|report|password|team|name)\b)"#,
+                "your", "WordChoice", "Use the possessive form before this noun."),
+        Pattern(#"\b(their)(?= (?:are|is|was|were) (?:no|a|an|some|two|many|several)\b)"#,
+                "there", "WordChoice", "Use “there” to introduce something that exists."),
+        Pattern(#"\b(there)(?= (?:account|proposal|project|decision|team) (?:is|was|has)\b)"#,
+                "their", "WordChoice", "Use “their” to show who it belongs to."),
+        Pattern(#"\b(?:can|could|will|may|might) (effect)(?= (?:your|our|their|my) (?:mood|health|work|sleep|performance|results)\b)"#,
+                "affect", "WordChoice", "Use the verb meaning to influence."),
+        Pattern(#"\b(?:an|the|a lasting|a positive|a negative) (affect)(?= on\b)"#,
+                "effect", "WordChoice", "Use the noun meaning a result."),
+        Pattern(#"(?:^|[.!?]\s+)(send)(?= (?:me |us )?(?:it|this|the \w+) (?:now|immediately|asap)\b)"#,
+                "please send", "Direct", "This can sound abrupt. A polite request keeps the urgency."),
+        Pattern(#"(?:^|[.!?]\s+)(give me)(?= .{1,40}\b(?:now|immediately|asap)\b)"#,
+                "please give me", "Direct", "This may sound forceful. Consider a polite request."),
+        Pattern(#"\b(I think (?:maybe|perhaps))\b"#, "I think", "Uncertain",
+                "Two hedges can weaken your point. Keep one if you are unsure."),
+        Pattern(#"\b(might possibly)\b"#, "might", "Uncertain", "“Might” already signals uncertainty."),
+        Pattern(#"\b(please find attached)\b"#, "I've attached", "Formal",
+                "This can sound formal. A direct phrase is easier to read."),
+        Pattern(#"\b(at your earliest convenience)\b"#, "when you can", "Formal",
+                "This can sound formal. Try a conversational phrase.")
+    ]
+
+    static func findings(in text: String, preferences: [WritingRule]) -> [Finding] {
+        let full = NSRange(location: 0, length: text.utf16.count)
+        var result = [Finding]()
+        for rule in preferences.prefix(100) where rule.valid {
+            let literal = NSRegularExpression.escapedPattern(for: rule.original)
+            guard let regex = try? NSRegularExpression(pattern: #"(?<![\w'-])"# + literal + #"(?![\w'-])"#,
+                                                      options: .caseInsensitive) else { continue }
+            for hit in regex.matches(in: text, range: full) {
+                let original = (text as NSString).substring(with: hit.range)
+                guard original != rule.preferred else { continue }
+                result.append(Finding(rule: "Personal", category: rule.kind.rawValue, location: hit.range.location,
+                                      length: hit.range.length, original: original, replacement: rule.preferred,
+                                      message: "You chose this wording in your personal dictionary."))
+            }
+        }
+        for rule in patterns {
+            for hit in rule.expression.matches(in: text, range: full) {
+                let range = hit.range(at: 1)
+                let original = (text as NSString).substring(with: range)
+                var fix = rule.replacement
+                if original.first?.isUppercase == true { fix = fix.prefix(1).uppercased() + fix.dropFirst() }
+                result.append(Finding(rule: "Context", category: rule.label, location: range.location,
+                                      length: range.length, original: original, replacement: fix, message: rule.message))
+            }
+        }
+        return result
+    }
+}

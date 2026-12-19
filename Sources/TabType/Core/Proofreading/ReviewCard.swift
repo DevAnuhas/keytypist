@@ -217,6 +217,7 @@ struct RewriteCard: View {
     let mode: ReviewPanel.Mode
     let back: Int?
     let modelReady: Bool
+    var canSwitch = false
     let action: (ReviewPanel.Action) -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -228,18 +229,30 @@ struct RewriteCard: View {
                         action(.open(back))
                     }
                 }
-                Label("Rewrite sentence", systemImage: "wand.and.stars")
+                Label(source.wholeParagraph ? "Rewrite paragraph" : "Rewrite sentence", systemImage: "wand.and.stars")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Finding.Kind.suggestion.ink(scheme))
                 Spacer()
+                if canSwitch {
+                    Button(source.wholeParagraph ? "Sentence" : "Paragraph") { action(.switchScope) }
+                        .font(.caption.weight(.medium)).foregroundStyle(Color.accentColor)
+                        .help("Switch scope  ⌃⌥⇧R")
+                }
                 IconButton(symbol: "xmark", title: "Close", hint: "Close  Esc") { action(.close) }
             }
             if back == nil && mode == .styles {
                 Label("No issues found in this paragraph", systemImage: "checkmark.circle")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Text(verbatim: source.text).foregroundStyle(.secondary)
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            if case .preview(_, let result) = mode {
+                ViewThatFits(in: .vertical) {
+                    comparison(result)
+                    ScrollView { comparison(result) }.frame(height: 225)
+                }.frame(maxHeight: 225).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(verbatim: source.text).foregroundStyle(.secondary)
+                    .font(.callout).lineLimit(5)
+            }
             if modelReady {
                 HStack(spacing: 4) {
                     ForEach(RewriteStyle.allCases, id: \.self) { style in
@@ -257,8 +270,7 @@ struct RewriteCard: View {
             switch mode {
             case .writing:
                 HStack { ProgressView().controlSize(.small); Text("Rewriting on this Mac…").font(.callout) }
-            case .preview(_, let result):
-                Text(verbatim: result).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+            case .preview:
                 HStack {
                     Text("Check the meaning").font(.caption).foregroundStyle(.secondary)
                     Spacer()
@@ -266,7 +278,7 @@ struct RewriteCard: View {
                         Text("Replace  ⇥").font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 6)
                             .background(acceptColor, in: RoundedRectangle(cornerRadius: 6))
-                    }.accessibilityLabel("Replace sentence").help("Replace sentence  Tab")
+                    }.accessibilityLabel(source.wholeParagraph ? "Replace paragraph" : "Replace sentence").help("Replace  Tab")
                 }
             case .unavailable:
                 Text("No suitable rewrite. Try another style.").font(.callout)
@@ -275,6 +287,38 @@ struct RewriteCard: View {
                     Text("⌃⌥R for concise • ⇧⇥ to change style").font(.caption).foregroundStyle(.secondary)
                 }
             }
-        }.padding(11).cardSurface(width: 294)
+        }.padding(11).cardSurface(width: source.wholeParagraph ? 322 : 294)
+    }
+
+    private func comparison(_ result: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Before").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            changed(source.text, comparedTo: result, removed: true)
+            Text("After").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            changed(result, comparedTo: source.text, removed: false)
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func changed(_ value: String, comparedTo other: String, removed: Bool) -> Text {
+        let words = value.components(separatedBy: " ")
+        let prior = other.components(separatedBy: " ")
+        let changed = Set(words.difference(from: prior).insertions.compactMap { edit -> Int? in
+            if case .insert(let index, _, _) = edit { return index }
+            return nil
+        })
+        var result = AttributedString()
+        for (index, word) in words.enumerated() {
+            if index > 0 { result += AttributedString(" ") }
+            var token = AttributedString(word)
+            if changed.contains(index) {
+                token.backgroundColor = (removed ? Color.red : Color.green).opacity(scheme == .dark ? 0.26 : 0.15)
+                if removed { token.strikethroughStyle = .single }
+                else { token.inlinePresentationIntent = .stronglyEmphasized }
+            }
+            result += token
+        }
+        return Text(result).accessibilityLabel(value)
     }
 }
