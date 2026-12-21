@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.10.1</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.10.1</link><pubDate>Mon, 21 Dec 2026 20:20:48 GMT</pubDate><description sparkle:format="markdown">## Electron paragraph fixes
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.11.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.11.0</link><pubDate>Mon, 21 Dec 2026 21:15:18 GMT</pubDate><description sparkle:format="markdown">## Smarter word choices
+
+- Select a word for synonyms that fit the sentence.
+- Pick a full word to fix a mistyped start like **recie**.
+- Review spacing fixes such as **login** to **log in** before applying them.</description><sparkle:version>27</sparkle:version><sparkle:shortVersionString>2.11.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.11.0/KeyTypist-2.11.0-arm64.dmg" length="29819860" type="application/octet-stream" sparkle:edSignature="hRShcT7Zwy+faUAoyWxL3hT5e/vLMRV+OEMgK9/M+z/oyAojTkRDcJhb3h87Nm56yy+gskJgHWD3t10gn1xeCg=="></enclosure></item><item><title>KeyTypist 2.10.1</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.10.1</link><pubDate>Mon, 21 Dec 2026 20:20:48 GMT</pubDate><description sparkle:format="markdown">## Electron paragraph fixes
 
 - Applying a rewrite now waits for the editor to confirm the selection.
 - Use **Tab** or **Replace paragraph** to apply. Press **⌘Z** to undo.</description><sparkle:version>26</sparkle:version><sparkle:shortVersionString>2.10.1</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.10.1/KeyTypist-2.10.1-arm64.dmg" length="29775876" type="application/octet-stream" sparkle:edSignature="nKpM7gLUkLbGIWCzfH5OMgTasWITKrMOjanoNZg+TGmxkpy6MSR5OM9V+YxSaOMBFhEjn/sbdOnaPo+QSCnbBA=="></enclosure></item><item><title>KeyTypist 2.10.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.10.0</link><pubDate>Sat, 19 Dec 2026 17:51:56 GMT</pubDate><description sparkle:format="markdown">## Fewer interruptions
@@ -73,6 +77,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 Requires Apple Silicon and macOS 14 or later. Complete Cotypist Pro/Labs parity is unfinished.
 </description><sparkle:version>18</sparkle:version><sparkle:shortVersionString>2.5.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.5.0/KeyTypist-2.5.0-arm64.dmg" length="21716118" type="application/octet-stream" sparkle:edSignature="JfzNX9AoCkCaNUwPz1sTFbL+Dc8ikG5rAtqk9tZWc9YKjascIaev/ZmPKDOX6YOLY8EscRkYrKgrQn7tYgNrBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: X0Jnbf4FMTUOT/x3RGA66Pe3VpX3i7sE9XtLG9xrZ00BQ6SV5pLYVBMSWOTXN/wB5ewpyk0xeTuaBPxSZ12oDQ==
-length: 10616
+edSignature: /ym9DTfngktc8MhaubefnPu7NMgo7pjeI5supcl3LiHESfpTzglUUS3sYMKTy8umtZ4F2pJu2+ljXza+poJBBg==
+length: 11558
 -->
