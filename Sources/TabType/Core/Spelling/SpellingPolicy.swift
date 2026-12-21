@@ -51,7 +51,7 @@ enum SpellingPolicy {
 
     // Short tokens and arbitrary substitutions are especially ambiguous. Only
     // allow specific common slips, or obvious mechanical errors in longer words.
-    private static let commonSlips = [
+    static let commonSlips = [
         "teh": "the", "adn": "and", "hte": "the", "tihs": "this", "taht": "that",
         "wiht": "with", "thsi": "this", "woudl": "would", "coudl": "could", "shoudl": "should",
         "recieve": "receive", "recieved": "received", "definately": "definitely",

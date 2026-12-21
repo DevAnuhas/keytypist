@@ -3,18 +3,11 @@ import Foundation
 /// Symmetric-delete spelling corrector (Wolf Garbe's SymSpell algorithm).
 /// Builds a delete-index once (in the background) and answers nearest-word lookups.
 final class SymSpell {
-    private let maxEditDistance: Int
-    private let prefixLength: Int
 
     private var words: [String: Int] = [:]                 // word -> frequency
     private var deletes: [String: [String]] = [:]          // delete-variant -> words
     private var sortedWords: [String] = []
     private(set) var isReady = false
-
-    init(maxEditDistance: Int = 2, prefixLength: Int = 7) {
-        self.maxEditDistance = maxEditDistance
-        self.prefixLength = prefixLength
-    }
 
     /// Parse a "word<space>frequency" dictionary and build the index.
     func load(contents: String) {
@@ -26,8 +19,9 @@ final class SymSpell {
             guard !word.isEmpty, let freq = Int(parts[1]) else { continue }
             words[word] = freq
         }
+        deletes.reserveCapacity(words.count * 4)
         for word in words.keys {
-            for d in editsPrefix(word) {
+            for d in deleteKeys(word) {
                 deletes[d, default: []].append(word)
             }
         }
@@ -98,55 +92,39 @@ final class SymSpell {
 
     /// Best correction for `input`, or nil if it's already a known word or no
     /// confident suggestion exists.
-    func bestSuggestion(_ input: String) -> String? {
+    func bestSuggestion(_ input: String, language: String) -> String? {
         guard isReady else { return nil }
         let word = input.lowercased()
         if words[word] != nil { return nil }               // already valid
         guard word.count >= 3 else { return nil }
+        if language == "en", let slip = SpellingPolicy.commonSlips[word], words[slip] != nil {
+            return slip
+        }
 
-        var best: (word: String, dist: Int, freq: Int)?
+        var best: (word: String, freq: Int)?
         var considered = Set<String>()
-        for cand in candidateDeletes(word) {
+        for cand in deleteKeys(word) {
             guard let list = deletes[cand] else { continue }
             for candidateWord in list where !considered.contains(candidateWord) {
                 considered.insert(candidateWord)
-                let dist = Self.damerauOSA(word, candidateWord, max: maxEditDistance)
-                guard dist >= 0 else { continue }
                 let freq = words[candidateWord] ?? 0
-                if best == nil || dist < best!.dist || (dist == best!.dist && freq > best!.freq) {
-                    best = (candidateWord, dist, freq)
-                }
+                guard freq > (best?.freq ?? 0),
+                      Self.damerauOSA(word, candidateWord, max: 1) == 1 else { continue }
+                best = (candidateWord, freq)
             }
         }
         return best?.word
     }
 
-    // MARK: - Delete generation
-
-    private func editsPrefix(_ word: String) -> Set<String> {
-        let key = word.count > prefixLength ? String(word.prefix(prefixLength)) : word
-        var result: Set<String> = [key]
-        edits(key, distance: 0, into: &result)
-        return result
-    }
-
-    private func edits(_ word: String, distance: Int, into set: inout Set<String>) {
-        guard distance < maxEditDistance, word.count > 1 else { return }
-        let chars = Array(word)
-        for i in 0..<chars.count {
-            var deleted = chars
-            deleted.remove(at: i)
-            let s = String(deleted)
-            if set.insert(s).inserted {
-                edits(s, distance: distance + 1, into: &set)
-            }
+    /// The spelling policy accepts only one edit outside the explicit
+    /// common slips. Indexing every two-letter deletion wastes startup time
+    /// and memory on candidates that cannot pass that policy.
+    private func deleteKeys(_ word: String) -> Set<String> {
+        let key = word.prefix(7)
+        var result: Set<String> = [String(key)]
+        for index in key.indices {
+            result.insert(String(key[..<index] + key[key.index(after: index)...]))
         }
-    }
-
-    private func candidateDeletes(_ word: String) -> Set<String> {
-        let key = word.count > prefixLength ? String(word.prefix(prefixLength)) : word
-        var result: Set<String> = [key]
-        edits(key, distance: 0, into: &result)
         return result
     }
 

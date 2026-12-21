@@ -39,7 +39,7 @@ final class SpellChecker: @unchecked Sendable {
         guard Self.supported.contains(language), SpellingPolicy.eligible(word) else { return nil }
         let candidate: String? = await withCheckedContinuation { cont in
             queue.async { [weak self] in
-                cont.resume(returning: self?.ensureLoaded(language)?.bestSuggestion(word))
+                cont.resume(returning: self?.ensureLoaded(language)?.bestSuggestion(word, language: language))
             }
         }
         guard !Task.isCancelled, let candidate,
@@ -124,7 +124,7 @@ final class SpellChecker: @unchecked Sendable {
                 if isPartial {
                     cont.resume(returning: !sym.isKnownOrPrefix(word.lowercased()))
                 } else {
-                    cont.resume(returning: sym.bestSuggestion(word) != nil)
+                    cont.resume(returning: sym.bestSuggestion(word, language: lang) != nil)
                 }
             }
         }
@@ -174,7 +174,7 @@ final class SpellChecker: @unchecked Sendable {
         ]
         for case let url? in urls {
             if let text = try? String(contentsOf: url, encoding: .utf8) {
-                let sym = SymSpell(maxEditDistance: 2, prefixLength: 7)
+                let sym = SymSpell()
                 sym.load(contents: text)
                 Log.shared.info("SpellChecker ready [\(lang)]")
                 return sym

@@ -67,6 +67,17 @@ final class SmarterChoicesTests: XCTestCase {
         XCTAssertEqual(options("A QUICK reply.", "QUICK", ["fast", "FAST!", "prompt", "swift", "rapid"]), ["FAST", "PROMPT", "SWIFT"])
     }
 
+    func testSingleDeletionIndexRetainsOnlyApprovedDistantSlips() {
+        let sym = SymSpell()
+        sym.load(contents: "tomorrow 300000\nwriting 200000\ncoffee 500000\nsample 800000")
+        XCTAssertEqual(sym.bestSuggestion("tommorow", language: "en"), "tomorrow")
+        XCTAssertNil(sym.bestSuggestion("tommorow", language: "fr"))
+        XCTAssertEqual(sym.bestSuggestion("writign", language: "en"), "writing")
+        XCTAssertEqual(sym.bestSuggestion("cofffee", language: "en"), "coffee")
+        XCTAssertNil(sym.bestSuggestion("sxmplez", language: "en"))
+        XCTAssertNil(sym.bestSuggestion("coffee", language: "en"))
+    }
+
     func testPrefixRepairPreservesSuffixAndRequiresExactWord() throws {
         let sym = SymSpell()
         sym.load(contents: "received 2100000\nreceive 2000000\nreceipt 1500000\nreceiver 1400000\nreceiveable 500\nrecipe 100000\nquietly 800000\ndefiantly 400000")
