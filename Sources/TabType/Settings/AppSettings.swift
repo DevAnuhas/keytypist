@@ -48,6 +48,13 @@ final class AppSettings: ObservableObject {
     @Published var appPauseKey: KeyBinding { didSet { saveBinding(appPauseKey, Keys.appPauseKey) } }
     @Published var wordAlternativesKey: KeyBinding { didSet { saveBinding(wordAlternativesKey, Keys.wordAlternativesKey) } }
     @Published var proofreadKey: KeyBinding { didSet { saveBinding(proofreadKey, Keys.proofreadKey) } }
+    @Published var writingGoals = WritingGoals() {
+        didSet {
+            AppPolicyStore.writingGoals = writingGoals
+            defaults.set(try? JSONEncoder().encode(writingGoals), forKey: Keys.writingGoals)
+            privacyRevision = UUID()
+        }
+    }
     @Published var englishConvention: EnglishConvention {
         didSet {
             defaults.set(englishConvention.rawValue, forKey: Keys.englishConvention)
@@ -351,11 +358,16 @@ final class AppSettings: ObservableObject {
         appPauseKey = AppSettings.loadBinding(Keys.appPauseKey, default: .controlOptionCommandP, defaults: defaults)
         wordAlternativesKey = AppSettings.loadBinding(Keys.wordAlternativesKey, default: .controlOptionSpace, defaults: defaults)
         proofreadKey = AppSettings.loadBinding(Keys.proofreadKey, default: KeyBinding(keyCode: 35, flags: [.maskControl, .maskAlternate]), defaults: defaults)
+        if let data = defaults.data(forKey: Keys.writingGoals),
+           let decoded = try? JSONDecoder().decode(WritingGoals.self, from: data) {
+            writingGoals = decoded
+        }
         englishConvention = defaults.string(forKey: Keys.englishConvention).flatMap(EnglishConvention.init) ?? .document
         proofreadAfterPause = defaults.object(forKey: Keys.proofreadAfterPause) as? Bool ?? true
 
         Log.shared.verbose = verboseLog
         AppPolicyStore.userOverrides = appOverrides
+        AppPolicyStore.writingGoals = writingGoals
         if let mode = defaults.string(forKey: Keys.autocorrectMode) {
             let migrated = Self.migrateAutocorrectMode(mode, overrides: appOverrides)
             autocorrectEnabled = migrated.enabled
@@ -442,6 +454,7 @@ final class AppSettings: ObservableObject {
         static let appPauseKey = "appPauseKey"
         static let wordAlternativesKey = "wordAlternativesKey"
         static let proofreadKey = "proofreadKey"
+        static let writingGoals = "writingGoals"
         static let englishConvention = "englishConvention"
         static let proofreadAfterPause = "proofreadAfterPause"
     }

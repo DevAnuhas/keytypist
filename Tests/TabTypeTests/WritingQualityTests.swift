@@ -26,6 +26,15 @@ final class WritingQualityTests: XCTestCase {
         }
     }
 
+    func testOnlyAutomaticContinuationsCanSharePassiveUnderlines() throws {
+        let text = "I should of left. "
+        let caret = try field(text)
+        let selected = try XCTUnwrap(PickerText(text, range: (text as NSString).range(of: "left")))
+        XCTAssertTrue(ChoicePause.sharesUnderlines(for: caret, automatic: true))
+        XCTAssertFalse(ChoicePause.sharesUnderlines(for: caret, automatic: false))
+        XCTAssertFalse(ChoicePause.sharesUnderlines(for: selected, automatic: true))
+    }
+
     func testBurstCoalescingAndQuietPeriod() {
         var pace = SuggestionTiming()
         pace.edit(gap: 0.06)

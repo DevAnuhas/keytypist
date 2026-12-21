@@ -260,7 +260,7 @@ struct AppsSettingsView: View {
                                 }
                                 Text(app.name)
                                 Spacer()
-                                if !(settings.appOverrides[app.id]?.isDefault ?? true) {
+                                if settings.writingGoals.apps[app.id] != nil || !(settings.appOverrides[app.id]?.isDefault ?? true) {
                                     Image(systemName: "slider.horizontal.3")
                                         .font(.caption2).foregroundStyle(Color.accentColor)
                                 }
@@ -315,6 +315,11 @@ struct AppsSettingsView: View {
                 if !acc.contains(where: { $0.id == app.id }) { acc.append(app) }
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        for id in settings.writingGoals.apps.keys.sorted() where !apps.contains(where: { $0.id == id }) {
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+            apps.append(RunningApp(id: id, name: url?.deletingPathExtension().lastPathComponent ?? id,
+                                   icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) }))
+        }
     }
 }
 
@@ -365,6 +370,7 @@ private struct TriStatePicker: View {
 
 /// Detail form for one app's override.
 private struct AppOverrideDetail: View {
+    @EnvironmentObject var settings: AppSettings
     let app: AppsSettingsView.RunningApp
     @Binding var override: AppOverride
 
@@ -392,6 +398,9 @@ private struct AppOverrideDetail: View {
                     Spacer()
                     ProfileBadge(profile: resolved.profile)
                 }
+            }
+            Section("Writing") {
+                WritingGoalPicker(selection: $settings.writingGoals.apps[app.id], forApp: true)
             }
             Section("How KeyTypist works here") {
                 VStack(alignment: .leading, spacing: 5) {
@@ -501,9 +510,12 @@ private struct AppOverrideDetail: View {
                 Text("Additional instructions for the model when completing text in this app.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if !override.isDefault {
+            if !override.isDefault || settings.writingGoals.apps[app.id] != nil {
                 Section {
-                    Button("Reset to Default", role: .destructive) { override = AppOverride() }
+                    Button("Reset to Default", role: .destructive) {
+                        settings.writingGoals.apps[app.id] = nil
+                        override = AppOverride()
+                    }
                 }
             }
         }
@@ -519,12 +531,9 @@ private struct DomainsPane: View {
 
     var body: some View {
         Form {
-            Section {
-                Text("Suggestions are disabled on these domains (and subdomains) in browsers.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
+            WebsiteGoals(sites: $settings.writingGoals.sites)
             Section("Built-in chat websites") {
-                Text("On these sites, KeyTypist reads the visible conversation via the accessibility tree (like a chat app) so suggestions follow the discussion. Add a rule below to disable a site instead.")
+                Text("Automatic uses Casual on these sites. Reading conversations requires context permission.")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(Array(AppPolicyStore.chatDomains).sorted(), id: \.self) { domain in
                     HStack {
@@ -540,6 +549,8 @@ private struct DomainsPane: View {
                 }
             }
             Section("Disabled websites") {
+                Text("Disables suggestions on each domain and its subdomains.")
+                    .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     TextField("e.g. mail.google.com", text: $newDomain)
                         .textFieldStyle(.roundedBorder)

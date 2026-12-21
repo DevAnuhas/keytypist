@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             .dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.engine.optionalFeaturesDidChange() }
             .store(in: &cancellables)
-        settings.$appOverrides.dropFirst().receive(on: RunLoop.main)
+        settings.$appOverrides.combineLatest(settings.$writingGoals).dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.engine.optionalFeaturesDidChange() }
             .store(in: &cancellables)
         settings.$disabledDomains.dropFirst().receive(on: RunLoop.main)
@@ -237,6 +237,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let pauseItem = item("Pause For…", icon: "pause.circle")
             pauseItem.submenu = pauseMenu
             menu.addItem(pauseItem)
+            if let app = NSWorkspace.shared.frontmostApplication,
+               let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+               let name = app.localizedName, AppPolicyStore.policy(forBundleId: id).isEnabled {
+                let parent = item("Writing Goal for \(name)", icon: "textformat")
+                let goals = NSMenu()
+                let current = settings.writingGoals.apps[id]
+                let options: [WritingGoal?] = [nil] + WritingGoal.allCases.map(Optional.some)
+                for goal in options {
+                    let option = NSMenuItem(title: goal?.rawValue ?? "Use Default",
+                                            action: #selector(setWritingGoal(_:)), keyEquivalent: "")
+                    option.target = self
+                    option.representedObject = GoalChoice(app: id, goal: goal)
+                    option.state = current == goal ? .on : .off
+                    goals.addItem(option)
+                }
+                parent.submenu = goals
+                menu.addItem(parent)
+            }
         }
 
         menu.addItem(.separator())
@@ -257,6 +275,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         menu.addItem(.separator())
         menu.addItem(item("Quit \(ProductIdentity.name)", icon: "power", action: #selector(quit), key: "q"))
+    }
+
+    private struct GoalChoice {
+        let app: String
+        let goal: WritingGoal?
+    }
+
+    @objc private func setWritingGoal(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? GoalChoice else { return }
+        settings.writingGoals.apps[choice.app] = choice.goal
     }
 
     /// Build an `NSMenuItem` with an SF Symbol icon.

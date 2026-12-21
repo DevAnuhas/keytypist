@@ -650,7 +650,9 @@ final class Engine {
                   self.lastKeystrokeAt == edited, self.pickerTarget == nil, !self.review.expanded,
                   self.settings.alternativesAfterDelay, !self.alternatives.waitingForInput,
                   let (target, policy) = self.pickerField(automatic: true, proofreading: true),
-                  CFEqual(field, target.element), let prefix = target.input.repairablePrefix,
+                  CFEqual(field, target.element),
+                  policy.writingGoal != .technical || !TechnicalText.protected(target.input),
+                  let prefix = target.input.repairablePrefix,
                   prefix.last == last, !self.protectsSpelling(prefix, partial: true) else { return }
             let fixes = await SpellChecker.shared.repairedCompletions(for: prefix, language: self.settings.autocorrectLanguage)
             guard !Task.isCancelled, !fixes.isEmpty, self.privacyRevision == revision,
@@ -721,6 +723,7 @@ final class Engine {
     private func showWordAlternatives(automatic: Bool = false, selection: PickerTarget? = nil) {
         guard let (target, policy) = pickerField(automatic: automatic) else { return }
         let input = target.input
+        if policy.writingGoal == .technical, TechnicalText.protected(input) { return }
         let replacing = !input.selected.isEmpty
         let seed = matchingSeed(for: target)
         if automatic {
@@ -851,7 +854,9 @@ final class Engine {
         let first = !alternatives.isActive
         alternatives.show(words, caretRect: AccessibilityBridge.caretRect(of: target.element))
         if first && alternatives.isActive {
-            cancelReview()
+            if !ChoicePause.sharesUnderlines(for: target.input, automatic: pickerAutomatic) {
+                cancelReview()
+            }
             pickerStats.opened(after: Date().timeIntervalSince(start))
         }
     }
@@ -868,6 +873,7 @@ final class Engine {
     }
 
     private func acceptChoice(_ word: WordChoice, slot: Int, target: PickerTarget) {
+        cancelReview()
         let automatic = pickerAutomatic
         let revision = privacyRevision
         pickerStats.chose(slot)
@@ -948,7 +954,8 @@ final class Engine {
         req.appName = appName ?? ""
         req.authorName = settings.authorName.trimmingCharacters(in: .whitespaces)
         let style = settings.writingStyle.trimmingCharacters(in: .whitespaces)
-        req.customInstructions = [style.isEmpty ? "" : "Writing style: \(style).",
+        if let goal = policy.writingGoal { req.maxWords = goal.wordLimit(req.maxWords) }
+        req.customInstructions = [policy.writingGoal?.instructions ?? "", style.isEmpty ? "" : "Writing style: \(style).",
                                   settings.customInstructions, policy.customInstructions]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -1759,6 +1766,7 @@ final class Engine {
     private var reviewSettings: AnyCancellable?
     private var ignoredIssues = Set<Int>()
     private var document: DocumentReview?
+    private var technicalReview = false
 
     private func cancelReview() {
         document = nil
@@ -1772,6 +1780,12 @@ final class Engine {
         }
     }
 
+    private func permitsReview(of target: PickerTarget, automatic: Bool) -> Bool {
+        guard let pickerTarget else { return true }
+        return automatic && pickerTarget == target &&
+            ChoicePause.sharesUnderlines(for: target.input, automatic: pickerAutomatic)
+    }
+
     private func requestReview(in field: AXUIElement, automatic: Bool, snapshot: PickerTarget? = nil,
                                continuing previous: DocumentReview? = nil, resumeAt: Int = 0) {
         cancelReview()
@@ -1780,12 +1794,13 @@ final class Engine {
             if automatic { try? await Task.sleep(for: .milliseconds(400)) }
             guard let self, !Task.isCancelled, self.privacyRevision == revision,
                   !automatic || (self.settings.proofreadAfterPause && !self.alternatives.waitingForInput),
-                  self.pickerTarget == nil,
-                  let target = self.pickerField(automatic: automatic, proofreading: true)?.0,
+                  let (target, policy) = self.pickerField(automatic: automatic, proofreading: true),
+                  self.permitsReview(of: target, automatic: automatic),
                   CFEqual(field, target.element), !automatic || target.input.selected.isEmpty,
                   snapshot == nil || snapshot == target else { return }
 
             let protected = self.settings.protectedWords.union(self.rejectedSpellings)
+            let goal = policy.writingGoal
             let rules = self.settings.writingRules
             let convention = self.settings.englishConvention
             let full = !automatic && DocumentReview.supports(target.input,
@@ -1796,16 +1811,17 @@ final class Engine {
                         !target.input.value.contains(where: \.isNewline)) {
                 let scan = await DocumentReview.scan(target.input, convention: convention,
                     protected: protected.union(rules.filter { $0.kind == .term && $0.valid }.flatMap(\.terms)),
-                    previous: previous) { passage in
-                    await Proofreader.shared.check(passage, exceptions: protected, preferences: rules)
+                    goal: goal, previous: previous) { passage in
+                    await Proofreader.shared.check(passage, exceptions: protected, preferences: rules, goal: goal)
                 }
                 findings = scan.findings
                 session = full ? scan : nil
             } else {
                 session = nil
-                findings = await Proofreader.shared.check(target.input, exceptions: protected, preferences: rules)
+                findings = await Proofreader.shared.check(target.input, exceptions: protected, preferences: rules, goal: goal)
             }
-            guard !Task.isCancelled, self.privacyRevision == revision, self.pickerTarget == nil,
+            guard !Task.isCancelled, self.privacyRevision == revision,
+                  self.permitsReview(of: target, automatic: automatic),
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else { return }
             let candidates = findings.filter { issue in
                 guard automatic else { return true }
@@ -1813,16 +1829,19 @@ final class Engine {
                    target.input.before.last?.isLetter == true { return false }
                 return !self.ignoredIssues.contains(issue.dismissalKey)
             }
-            func unmarked(_ issues: [Finding]) -> [Finding] {
-                NativeProofreading.visible(issues, in: target.input.value, automatic: automatic) { range in
+            func visibleIssues() -> [Finding] {
+                guard automatic else { return candidates }
+                let visible = NativeProofreading.visible(candidates, in: target.input.value, automatic: true) { range in
                     AccessibilityBridge.attributedString(of: field, range: range)
                 }
+                return goal?.passive(visible) ?? visible
             }
-            var items = unmarked(candidates)
+            var items = visibleIssues()
             guard !items.isEmpty || !automatic else { return }
             if !items.isEmpty, previous == nil { Statistics.shared.count(.offered, by: items.count) }
             let frame = AccessibilityBridge.elementFrame(of: field)
             self.document = session
+            self.technicalReview = goal == .technical
             let start = items.firstIndex { $0.location >= resumeAt } ?? 0
             self.presentReview(items, target: target, index: automatic ? nil : start,
                                automatic: automatic, revision: revision)
@@ -1841,9 +1860,9 @@ final class Engine {
                 // once and leave an open review card alone.
                 if checkLateMarks && !self.review.expanded {
                     checkLateMarks = false
-                    let remaining = unmarked(items)
+                    let remaining = visibleIssues()
                     guard !remaining.isEmpty else { self.cancelReview(); return }
-                    if remaining.count != items.count {
+                    if remaining != items {
                         items = remaining
                         self.presentReview(items, target: target, index: nil, automatic: true, revision: revision)
                     }
@@ -1862,15 +1881,15 @@ final class Engine {
         let position = document == nil ? target.input :
             PickerText(target.input.value, range: NSRange(location: location, length: 0))
         let context = index == nil || (document != nil && item == nil) ? nil : position
-        let sentence = context.flatMap { RewriteSource($0, at: location) }
-        let full = context.flatMap { RewriteSource($0, at: location, wholeParagraph: true) }
+        let sentence = context.flatMap { RewriteSource($0, at: location, technical: technicalReview) }
+        let full = context.flatMap { RewriteSource($0, at: location, wholeParagraph: true, technical: technicalReview) }
         let source = paragraph || sentence == nil ? full : sentence
         let page: ReviewPanel.Mode = items.isEmpty && source != nil && mode == .card ? .styles : mode
         let selected = items.isEmpty && source == nil ? nil : index
         if selected != nil { clearSuggestion() }
         let models = router.llama.models
         review.show(items, at: selected, field: target.element, mode: page, source: source,
-                    input: target.input, document: document, modelReady: models.isLoaded,
+                    input: target.input, document: document, technical: technicalReview, modelReady: models.isLoaded,
                     canSwitch: sentence != nil && full != nil) { [weak self] action in
             guard let self else { return }
             guard self.privacyRevision == revision,
@@ -2054,6 +2073,7 @@ final class Engine {
                 return
             }
             guard let word, target.input.selected.isEmpty, target.input.after.isEmpty,
+                  policy.writingGoal != .technical || !TechnicalText.protected(target.input),
                   SpellingPolicy.token(before: target.input.before) == word,
                   let fix = await SpellChecker.shared.correction(word, language: language),
                   !Task.isCancelled, self.privacyRevision == revision, self.settings.autocorrectLanguage == language,
@@ -2150,8 +2170,10 @@ final class Engine {
         let front = NSWorkspace.shared.frontmostApplication
         let frontApp = front?.localizedName
         let bundleId = front?.bundleIdentifier
-        // Domain-specific overrides (browsers): most specific policy wins.
-        let host = AccessibilityBridge.frontmostURLHost()
+        // A browser can reuse a field during navigation. Resolve the goal and
+        // exclusion from the same live page and verify it again after inference.
+        let url = AccessibilityBridge.pageURL(of: field)
+        let host = url?.host?.lowercased()
         let policy = AppPolicyStore.policy(forBundleId: bundleId, host: host)
         guard policy.isEnabled else { return }
 
@@ -2176,7 +2198,7 @@ final class Engine {
         if PowerMonitor.shared.onBattery, settings.batteryOnDemandOnly, !forceNextPrediction { return }
 
         // Per-domain disable (browsers).
-        if !settings.disabledDomains.isEmpty, let host = AccessibilityBridge.frontmostURLHost(),
+        if !settings.disabledDomains.isEmpty, let host,
            settings.disabledDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
             Log.shared.debug("predict skipped: disabled domain \(host)")
             return
@@ -2254,7 +2276,7 @@ final class Engine {
         // Google Docs renders to canvas — AX text is unavailable until the user
         // enables its accessibility mode. Tell them ONCE how to fix it.
         if !settings.didShowGoogleDocsHint,
-           let host = AccessibilityBridge.frontmostURLHost(), host.hasSuffix("docs.google.com"),
+           let host, host.hasSuffix("docs.google.com"),
            let focused = ctx.focused, AccessibilityBridge.stringValue(of: focused) == nil {
             settings.didShowGoogleDocsHint = true
             overlay.showHUD(text: "Google Docs: turn on View ▸ Show accessibility (⌘⌥Z) to get suggestions",
@@ -2319,6 +2341,12 @@ final class Engine {
             return
         }
 
+        if policy.writingGoal == .technical {
+            guard let range = AccessibilityBridge.selectedRange(of: field),
+                  let value = AccessibilityBridge.stringValue(of: field),
+                  let input = PickerText(value, range: range), !TechnicalText.protected(input) else { return }
+        }
+
         // Remember the field's AX text — commitRecentInput reads this when the
         // message is sent (the keystroke buffer alone is lossy).
         let writingSnapshot = policy.terminalAgentOnly
@@ -2363,7 +2391,7 @@ final class Engine {
         let startedAt = DispatchTime.now()
         let revision = privacyRevision
         let token = scheduleToken
-        let page = host == nil ? nil : ctx.focused.flatMap(AccessibilityBridge.pageURL)
+        let page = host == nil ? nil : url
 
         Task { [weak self] in
             guard let self, self.privacyRevision == revision, self.scheduleToken == token else { return }
@@ -2461,6 +2489,8 @@ final class Engine {
                                         policy: AppPolicy, startedAt: DispatchTime, revision: PrivacyRevision) async {
         guard privacyRevision == revision, let requestedElement,
               let focused = AccessibilityBridge.focusedElement(), CFEqual(focused, requestedElement) else { return }
+        let currentPage = AccessibilityBridge.pageURL(of: focused)
+        guard (currentPage?.host == nil ? nil : currentPage) == page else { return }
         let raw = result?.text
         let elapsedMs = (DispatchTime.now().uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1_000_000
         // nil: superseded by newer input, below the confidence bar, or nothing likely.

@@ -73,6 +73,9 @@ struct TextToolsPane: View {
                 Text("Press a displayed number to choose a word, or Escape to close. Use the Word alternatives shortcut for more choices or to replace a selection of up to three words.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Writing") {
+                WritingGoalPicker(selection: $settings.writingGoals.fallback)
+            }
             Section("English proofreading") {
                 Toggle("Underline issues after a pause", isOn: $settings.proofreadAfterPause)
                 HStack(spacing: 12) {

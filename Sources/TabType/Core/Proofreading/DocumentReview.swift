@@ -52,7 +52,7 @@ struct DocumentReview {
     }
 
     static func scan(_ input: PickerText, convention: EnglishConvention, protected: Set<String>,
-                     previous: Self? = nil, check: @Sendable (PickerText) async -> [Finding]) async -> Self {
+                     goal: WritingGoal? = nil, previous: Self? = nil, check: @Sendable (PickerText) async -> [Finding]) async -> Self {
         var document = Self()
         document.ignored = previous?.ignored ?? []
         var spans: [(Int, Passage)] = []
@@ -73,10 +73,11 @@ struct DocumentReview {
             } else {
                 let value = String(line)
                 guard value.utf16.count <= Proofreader.paragraphLimit,
+                      goal != .technical || !TechnicalText.isCommand(value),
                       let local = PickerText(value, range: NSRange(location: 0, length: 0)),
                       Proofreader.paragraph(local) != nil else { document.skipped += 1; continue }
                 let issues = await check(local)
-                passage = Passage(text: value, issues: issues, observations: observations(in: value, protected: protected))
+                passage = Passage(text: value, issues: issues, observations: observations(in: value, protected: protected, goal: goal))
             }
             document.passages[index] = passage
             spans.append((offset, passage))
@@ -113,8 +114,8 @@ struct DocumentReview {
     private static let reverse = Dictionary(uniqueKeysWithValues: pairs.map { ($1, $0) })
     private static let token = try! NSRegularExpression(pattern: #"\b[A-Za-z]{3,20}\b|(?<=[a-zA-Z])['’](?=[a-zA-Z])"#)
 
-    private static func observations(in text: String, protected: Set<String>) -> [Observation] {
-        let prose = Prose(text)
+    private static func observations(in text: String, protected: Set<String>, goal: WritingGoal?) -> [Observation] {
+        let prose = Prose(text, technical: goal == .technical)
         return token.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).compactMap { match in
             guard !prose.overlaps(match.range), let span = Range(match.range, in: text) else { return nil }
             let original = String(text[span])

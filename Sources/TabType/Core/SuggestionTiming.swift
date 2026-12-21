@@ -27,6 +27,12 @@ struct ChoicePause {
 
     func allows(at time: TimeInterval, expanded: Bool) -> Bool { !expanded && time >= quietUntil }
 
+    /// Automatic continuations can share the editor with passive underlines.
+    /// An explicit picker or a synonym selection owns the interaction instead.
+    static func sharesUnderlines(for input: PickerText, automatic: Bool) -> Bool {
+        automatic && input.selected.isEmpty
+    }
+
     static func useful(_ choices: [WordChoice]) -> Bool {
         let words = choices.map(\.key)
         return Set(words.filter { $0.count > 1 }).count >= 2

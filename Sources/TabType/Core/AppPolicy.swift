@@ -26,6 +26,7 @@ struct InsertionOptions: Equatable {
 /// Per-app behavior overrides. Mirrors the per-app compatibility policies used by
 /// cotabby/KeyType so TabType behaves well (and safely) across very different apps.
 struct AppPolicy {
+    var writingGoal: WritingGoal?
     var isEnabled: Bool = true
     /// Never show/insert in password fields.
     var excludesSecureField: Bool = true
@@ -201,6 +202,19 @@ struct AppOverride: Codable, Equatable {
 enum AppPolicyStore {
     /// User-configured per-app overrides, keyed by bundle id. Set by `AppSettings`.
     static var userOverrides: [String: AppOverride] = [:]
+    static var writingGoals = WritingGoals()
+
+    static func automaticGoal(app: String?, host: String?) -> WritingGoal? {
+        if let host = host?.lowercased() {
+            if chatDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return .casual }
+            if ["mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com",
+                "mail.proton.me", "mail.yahoo.com"].contains(host) { return .professional }
+        }
+        guard let app else { return nil }
+        if chatApps.contains(app) { return .casual }
+        if ["com.apple.mail", "com.microsoft.Outlook", "org.mozilla.thunderbird"].contains(app) { return .professional }
+        return nil
+    }
     /// Password managers — completions fully disabled (safety).
     private static let passwordManagers: Set<String> = [
         "com.1password.1password", "com.1password.1password7",
@@ -286,7 +300,7 @@ enum AppPolicyStore {
         if passwordManagers.contains(id) {
             return AppPolicy(isEnabled: false)
         }
-        var policy = AppPolicy()
+        var policy = AppPolicy(writingGoal: writingGoals.resolve(app: id, host: nil))
         if terminals.contains(id) {
             policy.terminalAgentOnly = true
             policy.includesScreenContext = false   // the buffer above is the context
@@ -394,6 +408,7 @@ enum AppPolicyStore {
     static func policy(forBundleId id: String?, host: String?) -> AppPolicy {
         var policy = policy(forBundleId: id)
         guard let host = host?.lowercased() else { return policy }
+        policy.writingGoal = writingGoals.resolve(app: id, host: host)
         // Built-in web-chat services get the full chat treatment (before user
         // domain overrides, which stay the most specific and win last).
         if chatDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {

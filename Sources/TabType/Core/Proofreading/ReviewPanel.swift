@@ -74,7 +74,8 @@ import TabTypeKit
 
     func show(_ findings: [Finding], at index: Int?, field: AXUIElement,
               mode: Mode = .card, source: RewriteSource? = nil, input: PickerText,
-              document: DocumentReview? = nil, modelReady: Bool = false, canSwitch: Bool = false,
+              document: DocumentReview? = nil, technical: Bool = false,
+              modelReady: Bool = false, canSwitch: Bool = false,
               action: @escaping (Action) -> Void) {
         hide()
         let frame = AccessibilityBridge.elementFrame(of: field)
@@ -117,6 +118,8 @@ import TabTypeKit
                 if let document {
                     message = document.skipped == 0 ? "No more document suggestions" :
                         "No more suggestions. Skipped \(document.skipped) passages."
+                } else if technical && TechnicalText.protected(input) {
+                    message = "Technical writing protects commands and identifiers. Select the surrounding prose to rewrite it."
                 } else if !input.selected.isEmpty {
                     message = Prose(input.selected).ranges.isEmpty ?
                         "Select up to five short English sentences (600 characters)." :
