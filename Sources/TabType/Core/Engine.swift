@@ -680,9 +680,7 @@ final class Engine {
             guard let self, self.pickerGeneration == generation, self.lastKeystrokeAt == edit,
                   self.settings.alternativesAfterDelay else { return }
             self.pickerTimer = nil
-            if self.choicePause.canOpen(underlined: self.review.visible) {
-                self.showWordAlternatives(automatic: true)
-            }
+            self.showWordAlternatives(automatic: true)
         }
         pickerTimer = timer
         DispatchQueue.main.asyncAfter(deadline: .now() + PickerPause.remaining(
@@ -856,7 +854,9 @@ final class Engine {
         let first = !alternatives.isActive
         alternatives.show(words, caretRect: AccessibilityBridge.caretRect(of: target.element))
         if first && alternatives.isActive {
-            cancelReview()
+            if !ChoicePause.sharesUnderlines(for: target.input, automatic: pickerAutomatic) {
+                cancelReview()
+            }
             pickerStats.opened(after: Date().timeIntervalSince(start))
         }
     }
@@ -873,6 +873,7 @@ final class Engine {
     }
 
     private func acceptChoice(_ word: WordChoice, slot: Int, target: PickerTarget) {
+        cancelReview()
         let automatic = pickerAutomatic
         let revision = privacyRevision
         pickerStats.chose(slot)
@@ -1768,7 +1769,6 @@ final class Engine {
     private var technicalReview = false
 
     private func cancelReview() {
-        choicePause.cancelReview()
         document = nil
         rewriteTask?.cancel()
         rewriteTask = nil
@@ -1780,24 +1780,22 @@ final class Engine {
         }
     }
 
+    private func permitsReview(of target: PickerTarget, automatic: Bool) -> Bool {
+        guard let pickerTarget else { return true }
+        return automatic && pickerTarget == target &&
+            ChoicePause.sharesUnderlines(for: target.input, automatic: pickerAutomatic)
+    }
+
     private func requestReview(in field: AXUIElement, automatic: Bool, snapshot: PickerTarget? = nil,
                                continuing previous: DocumentReview? = nil, resumeAt: Int = 0) {
         cancelReview()
         let revision = privacyRevision
-        if automatic { choicePause.beginReview() }
         reviewTask = Task { [weak self] in
-            defer {
-                if automatic, !Task.isCancelled, let self,
-                   self.choicePause.finishReview(hasIssues: self.review.visible),
-                   self.privacyRevision == revision, self.pickerTarget == nil {
-                    self.showWordAlternatives(automatic: true)
-                }
-            }
             if automatic { try? await Task.sleep(for: .milliseconds(400)) }
             guard let self, !Task.isCancelled, self.privacyRevision == revision,
                   !automatic || (self.settings.proofreadAfterPause && !self.alternatives.waitingForInput),
-                  self.pickerTarget == nil,
                   let (target, policy) = self.pickerField(automatic: automatic, proofreading: true),
+                  self.permitsReview(of: target, automatic: automatic),
                   CFEqual(field, target.element), !automatic || target.input.selected.isEmpty,
                   snapshot == nil || snapshot == target else { return }
 
@@ -1822,7 +1820,8 @@ final class Engine {
                 session = nil
                 findings = await Proofreader.shared.check(target.input, exceptions: protected, preferences: rules, goal: goal)
             }
-            guard !Task.isCancelled, self.privacyRevision == revision, self.pickerTarget == nil,
+            guard !Task.isCancelled, self.privacyRevision == revision,
+                  self.permitsReview(of: target, automatic: automatic),
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else { return }
             let candidates = findings.filter { issue in
                 guard automatic else { return true }
@@ -1839,7 +1838,6 @@ final class Engine {
             }
             var items = visibleIssues()
             guard !items.isEmpty || !automatic else { return }
-            if automatic { _ = self.choicePause.finishReview(hasIssues: true) }
             if !items.isEmpty, previous == nil { Statistics.shared.count(.offered, by: items.count) }
             let frame = AccessibilityBridge.elementFrame(of: field)
             self.document = session

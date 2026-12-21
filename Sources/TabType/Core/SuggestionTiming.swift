@@ -14,25 +14,6 @@ struct SuggestionTiming {
 }
 
 struct ChoicePause {
-    // The alternatives timer can fire either side of an asynchronous review.
-    // Only release a pending offer for a clean result from the same edit.
-    private enum Review { case idle, checking, waiting }
-    private var review = Review.idle
-
-    mutating func beginReview() { review = .checking }
-    mutating func cancelReview() { review = .idle }
-
-    mutating func canOpen(underlined: Bool) -> Bool {
-        guard !underlined else { return false }
-        guard review == .idle else { review = .waiting; return false }
-        return true
-    }
-
-    mutating func finishReview(hasIssues: Bool) -> Bool {
-        defer { review = .idle }
-        return review == .waiting && !hasIssues
-    }
-
     private var ignored = 0
     private var quietUntil: TimeInterval = 0
 
@@ -45,6 +26,12 @@ struct ChoicePause {
     }
 
     func allows(at time: TimeInterval, expanded: Bool) -> Bool { !expanded && time >= quietUntil }
+
+    /// Automatic continuations can share the editor with passive underlines.
+    /// An explicit picker or a synonym selection owns the interaction instead.
+    static func sharesUnderlines(for input: PickerText, automatic: Bool) -> Bool {
+        automatic && input.selected.isEmpty
+    }
 
     static func useful(_ choices: [WordChoice]) -> Bool {
         let words = choices.map(\.key)
