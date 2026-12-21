@@ -38,11 +38,11 @@ final class ContextRecoveryTests: XCTestCase {
         stats.opened(after: 0.125)
         stats.chose(2)
         stats.record(.confirmed)
-        XCTAssertTrue(stats.report.contains("0 / 1 / 0 / 0"))
+        XCTAssertTrue(stats.report.contains("0 / 1 / 0"))
         XCTAssertTrue(stats.report.contains("125 / 125"))
         stats.clear()
         XCTAssertTrue(stats.counts.isEmpty)
         XCTAssertTrue(stats.waits.isEmpty)
-        XCTAssertEqual(stats.slots, [0, 0, 0, 0])
+        XCTAssertEqual(stats.slots, [0, 0, 0])
     }
 }

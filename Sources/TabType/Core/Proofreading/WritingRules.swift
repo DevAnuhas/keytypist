@@ -3,7 +3,7 @@ import Foundation
 /// Mask tokens without shifting UTF-16 offsets. Never accept an edit across a mask.
 struct Prose {
     private static let protected = try! NSRegularExpression(
-        pattern: #"(?i)\x60[^\x60]*(?:\x60|$)|(?:\w+://|www\.)[^\s]+|[\w.+-]+@[\w.-]+|\b(?:[\w-]+\.)+[a-z]{2,}\b(?:/\S*)?|[\w.]+\([^()]*\)|<[^>]*>|\{[^}]*\}|\S+[_@=\\/#$]\S*|[_@=\\/#$]\S+"#)
+        pattern: #"(?<!\S)--[\w-]+|(?i)\x60[^\x60]*(?:\x60|$)|(?:\w+://|www\.)[^\s]+|[\w.+-]+@[\w.-]+|\b(?:[\w-]+\.)+[a-z]{2,}\b(?:/\S*)?|[\w.]+\([^()]*\)|<[^>]*>|\{[^}]*\}|\S+[_@=\\/#$]\S*|[_@=\\/#$]\S+"#)
     let masked: String
     let ranges: [NSRange]
 
@@ -26,6 +26,12 @@ struct WritingRule: Codable, Equatable, Sendable {
     let original: String
     let preferred: String
     let kind: Kind
+
+    var terms: Set<String> {
+        Set([original, preferred].flatMap {
+            $0.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+        })
+    }
 
     var valid: Bool {
         original != preferred && [original, preferred].allSatisfy { value in
@@ -52,6 +58,25 @@ enum WritingRules {
 
     // Only offer these constructions for review. Never auto-replace real words.
     private static let patterns = [
+        Pattern(#"(?:^|[.!?]\s+|\b(?:please|to|can|could|should|must|will|you|we|they) )(login)(?= (?:to|with|using|again|as|before|now)\b)"#,
+                "log in", "BoundaryError", "Use two words for the action of signing in."),
+        Pattern(#"(?:^|[.!?]\s+|\b(?:please|to|can|could|should|must|will|you|we|they) )(signup)(?= (?:for|with|using|before|now)\b)"#,
+                "sign up", "BoundaryError", "Use two words for the action of registering."),
+        Pattern(#"(?:^|[.!?]\s+|\b(?:please|to|can|could|should|must|will|you|we|they) )(setup)(?= (?:a|an|the|my|our|your|their|this|that|new|two|some|each)\b|\s+[A-Za-z]+ (?:today|now|before|again|with|for)\b)"#,
+                "set up", "BoundaryError", "Use the verb “set up” for preparing something."),
+        Pattern(#"\b(loginto)(?= (?:my|your|the|our|their|this|an?)\b)"#,
+                "log in to", "BoundaryError", "Separate the sign-in action from its destination."),
+        Pattern(#"\b(letme)(?= (?:know|see|check|try|help|show|explain)\b)"#,
+                "let me", "BoundaryError", "Separate the verb from the pronoun."),
+        Pattern(#"\b(donot)(?= [a-z])"#, "do not", "BoundaryError", "Separate the verb from “not”."),
+        Pattern(#"\b(?:my|your|the|a|our|their|new|old|reset) (?:\w+ )?(pass word)\b"#,
+                "password", "BoundaryError", "Write the sign-in credential as one word."),
+        Pattern(#"\b(?:my|your|our|their|some|any|more|useful|positive|negative) (feed back)\b"#,
+                "feedback", "BoundaryError", "Use one word for comments or advice."),
+        Pattern(#"\b(?:my|your|the|a|our|their|this|next|project|new) (?:\w+ )?(dead line)(?= (?:is|was|for|tomorrow|today|to|on|by)\b)"#,
+                "deadline", "BoundaryError", "Use one word for a time limit."),
+        Pattern(#"\b(?:my|your|the|a|our|their|this|new) (?:\w+ )?(web site)\b"#,
+                "website", "BoundaryError", "Use one word for a site on the web."),
         Pattern(#"\b(your)(?= (?:going to|doing well|absolutely right|about to|supposed to|invited to)\b)"#,
                 "you're", "WordChoice", "Use the contraction for “you are” here."),
         Pattern(#"\b(you['’]re)(?= (?:account|address|feedback|order|report|password|team|name)\b)"#,

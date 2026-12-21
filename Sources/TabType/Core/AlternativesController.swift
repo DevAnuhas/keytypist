@@ -5,7 +5,7 @@ import SwiftUI
 /// observation tap cannot consume events and must never accept a choice.
 @MainActor
 final class AlternativesController {
-    static let digits = [18, 19, 20, 21].map { KeyBinding(keyCode: $0, modifiers: 0) }
+    static let digits = [18, 19, 20].map { KeyBinding(keyCode: $0, modifiers: 0) }
     private var panel: NSPanel?
     var onSelect: ((WordChoice, Int) -> Void)?
     private var words: [WordChoice] = []
@@ -24,7 +24,7 @@ final class AlternativesController {
         guard !waitingForInput else { return }
         for word in additions where words.count < Self.digits.count {
             guard !word.insert.isEmpty, !word.title.isEmpty, word.title != "…",
-                  !words.contains(where: { $0.title.lowercased() == word.title.lowercased() }) else { continue }
+                  !words.contains(where: { $0.key == word.key }) else { continue }
             words.append(word)
         }
         guard isActive else { return }

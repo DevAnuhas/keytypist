@@ -561,6 +561,7 @@ final class Engine {
         let after: String
         var words: [String]
         var automatic: Bool
+        var repairs: [String] = []
     }
     private var choiceSeed: ChoiceSeed?
     private var pickerKeys = Set<KeyBinding>()
@@ -637,9 +638,39 @@ final class Engine {
         armAlternatives()
     }
 
+    /// A model request can be skipped or spliced during rapid typing. Check
+    /// the published field once after a burst, independently of that request.
+    /// The next edit, navigation or focus change cancels the spelling task.
+    private func schedulePrefixRepair(in field: AXUIElement, endingIn last: Character) {
+        let revision = privacyRevision
+        let edited = lastKeystrokeAt
+        spellingTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let self, !Task.isCancelled, self.privacyRevision == revision,
+                  self.lastKeystrokeAt == edited, self.pickerTarget == nil, !self.review.expanded,
+                  self.settings.alternativesAfterDelay, !self.alternatives.waitingForInput,
+                  let (target, policy) = self.pickerField(automatic: true, proofreading: true),
+                  CFEqual(field, target.element), let prefix = target.input.repairablePrefix,
+                  prefix.last == last, !self.protectsSpelling(prefix, partial: true) else { return }
+            let fixes = await SpellChecker.shared.repairedCompletions(for: prefix, language: self.settings.autocorrectLanguage)
+            guard !Task.isCancelled, !fixes.isEmpty, self.privacyRevision == revision,
+                  self.lastKeystrokeAt == edited, self.pickerTarget == nil, !self.review.expanded,
+                  self.settings.alternativesAfterDelay, self.pickerField(automatic: true, proofreading: true)?.0 == target
+            else { return }
+            self.clearSuggestion()
+            let cap = policy.inputContextChars ?? AppSettings.inputContextChars
+            self.choiceSeed = ChoiceSeed(element: field, window: target.window,
+                                         page: target.page?.host == nil ? nil : target.page,
+                                         before: String(target.input.before.suffix(cap)),
+                                         after: String(target.input.after.prefix(300)),
+                                         words: [], automatic: true, repairs: fixes)
+            self.armAlternatives()
+        }
+    }
+
     private func armAlternatives() {
         guard settings.alternativesAfterDelay, let seed = choiceSeed, seed.automatic,
-              pickerTarget == nil, PickerPause.eligible(before: seed.before, suggestion: currentSuggestion) else { return }
+              pickerTarget == nil, !seed.repairs.isEmpty || PickerPause.eligible(before: seed.before, suggestion: currentSuggestion) else { return }
         pickerTimer?.cancel()
         let edit = lastKeystrokeAt
         let generation = pickerGeneration
@@ -694,7 +725,8 @@ final class Engine {
         let seed = matchingSeed(for: target)
         if automatic {
             if let selection {
-                guard target == selection, settings.synonymsAfterDelay else { return }
+                guard target == selection, settings.synonymsAfterDelay,
+                      !protectsSpelling(input.replacementContext.word.lowercased()) else { return }
             } else {
                 guard !replacing, settings.alternativesAfterDelay, seed?.automatic == true else { return }
             }
@@ -730,7 +762,9 @@ final class Engine {
         func continuations(_ words: [String]) -> [WordChoice] {
             words.compactMap { input.continuation($0, space: space, punctuation: punctuation) }
         }
-        let initial = continuations(seed?.words ?? [])
+        let prefix = policy.terminalAgentOnly || AccessibilityBridge.isSearchOrAddressField(target.element)
+            ? nil : input.repairablePrefix
+        let initial = !automatic && prefix != nil ? [] : continuations(seed?.words ?? [])
         if !automatic || ChoicePause.useful(initial) {
             presentChoices(initial, for: target, since: requestedAt)
         }
@@ -740,6 +774,27 @@ final class Engine {
                 self.pickerStats.record(.stale)
                 self.cancelPicker()
                 return
+            }
+            if let prefix, !self.protectsSpelling(prefix, partial: true) {
+                let fixes: [String]
+                if automatic || seed?.repairs.isEmpty == false {
+                    fixes = seed?.repairs ?? []
+                } else {
+                    fixes = await SpellChecker.shared.repairedCompletions(for: prefix, language: self.settings.autocorrectLanguage)
+                }
+                guard !Task.isCancelled, self.pickerGeneration == generation else { return }
+                if !fixes.isEmpty {
+                    guard self.privacyRevision == revision,
+                          self.pickerField(automatic: automatic, proofreading: true)?.0 == target else {
+                        self.cancelPicker()
+                        return
+                    }
+                    let choices = fixes.map { WordChoice(title: $0, insert: $0, replacingPrefix: prefix) }
+                    self.presentChoices(choices, for: target, since: requestedAt)
+                    self.pickerTask = nil
+                    if !self.alternatives.isActive { self.cancelPicker() }
+                    return
+                }
             }
             let context = input.replacementContext
             let cap = policy.inputContextChars ?? AppSettings.inputContextChars
@@ -753,9 +808,13 @@ final class Engine {
             self.applyWriterContext(&request, appName: NSWorkspace.shared.frontmostApplication?.localizedName, policy: policy)
             var words = [WordChoice]()
             if replacing {
-                let synonyms = await model.synonyms(for: context.word, before: String(context.left.suffix(cap)),
-                                                     after: String(context.right.prefix(300)), base: request)
-                words = synonyms.compactMap(input.replacement)
+                let left = String(context.left.suffix(cap)), right = String(context.right.prefix(300))
+                if let matches = Synonyms.senses(word: context.word, left: left, right: right) {
+                    words = matches.compactMap(input.replacement)
+                } else {
+                    let candidates = await model.synonyms(for: context.word, before: left, after: right, base: request)
+                    words = Synonyms.filtered(candidates, in: input)
+                }
             } else {
                 if seed == nil || !ChoicePause.useful(initial) {
                     if let result = await model.predict(request), !automatic || result.suitableForPause {
@@ -763,7 +822,7 @@ final class Engine {
                     }
                 }
                 let partial = input.partial
-                if !Task.isCancelled, partial.count >= 3, words.count < 4,
+                if !Task.isCancelled, partial.count >= 3, words.count < AlternativesController.digits.count,
                    let word = await SpellChecker.shared.completion(for: partial, language: self.settings.autocorrectLanguage),
                    word.lowercased().hasPrefix(partial.lowercased()) {
                     words += continuations([String(word.dropFirst(partial.count))])
@@ -820,6 +879,12 @@ final class Engine {
             guard self.pickerGeneration == generation, self.privacyRevision == revision,
                   let (now, policy) = self.pickerField(automatic: automatic), now == target else {
                 self.pickerStats.record(.stale)
+                return
+            }
+            if let prefix = word.replacingPrefix {
+                guard !self.protectsSpelling(prefix, partial: true),
+                      let edit = word.prefixEdit(in: now.input) else { return }
+                self.applyReview(edit, to: now, automatic: automatic, revision: revision, recheck: false)
                 return
             }
             // A pick is one transaction. Never queue a delayed second paste
@@ -1379,6 +1444,11 @@ final class Engine {
             }
         }
 
+        if !isDeletion, settings.alternativesAfterDelay, settings.autocorrectLanguage == "en",
+           let spellingField, let last = chars.last, last.isASCII, last.isLowercase {
+            schedulePrefixRepair(in: spellingField, endingIn: last)
+        }
+
         // Type-through: when the user types exactly what the ghost predicts, keep
         // the suggestion and shrink it in place instead of killing and regenerating
         // it — stable, instant, and zero model calls for matching keystrokes.
@@ -1910,8 +1980,11 @@ final class Engine {
     }
 
     private func protectsSpelling(_ word: String, partial: Bool = false) -> Bool {
-        SpellingPolicy.protected(word, exceptions: settings.protectedWords,
-                                 rejected: rejectedSpellings, partial: partial)
+        if SpellingPolicy.protected(word, exceptions: settings.protectedWords,
+                                   rejected: rejectedSpellings, partial: partial) { return true }
+        return settings.writingRules.contains { rule in
+            rule.kind == .term && rule.terms.contains { partial ? $0.hasPrefix(word) : $0 == word }
+        }
     }
 
     /// The tap observes a key, it doesn't consume it. Wait for publication,

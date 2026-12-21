@@ -3,17 +3,11 @@ import Foundation
 /// Symmetric-delete spelling corrector (Wolf Garbe's SymSpell algorithm).
 /// Builds a delete-index once (in the background) and answers nearest-word lookups.
 final class SymSpell {
-    private let maxEditDistance: Int
-    private let prefixLength: Int
 
     private var words: [String: Int] = [:]                 // word -> frequency
     private var deletes: [String: [String]] = [:]          // delete-variant -> words
+    private var sortedWords: [String] = []
     private(set) var isReady = false
-
-    init(maxEditDistance: Int = 2, prefixLength: Int = 7) {
-        self.maxEditDistance = maxEditDistance
-        self.prefixLength = prefixLength
-    }
 
     /// Parse a "word<space>frequency" dictionary and build the index.
     func load(contents: String) {
@@ -25,96 +19,112 @@ final class SymSpell {
             guard !word.isEmpty, let freq = Int(parts[1]) else { continue }
             words[word] = freq
         }
+        deletes.reserveCapacity(words.count * 4)
         for word in words.keys {
-            for d in editsPrefix(word) {
+            for d in deleteKeys(word) {
                 deletes[d, default: []].append(word)
             }
         }
+        sortedWords = words.keys.sorted()
         isReady = true
     }
 
-    /// Whether `candidate` (lowercased) is a known dictionary word or a prefix of one —
-    /// used as a lightweight mid-word plausibility check (is `partial+fragment` on a
-    /// path to a real word?). Linear scan; only called once per suggestion, not per
-    /// keystroke, so the cost is negligible.
-    func isKnownOrPrefix(_ candidate: String) -> Bool {
-        guard isReady, !candidate.isEmpty else { return true }   // fail open
-        let c = candidate.lowercased()
-        if words[c] != nil { return true }
-        return words.keys.contains { $0.hasPrefix(c) }
+    /// Find the first matching word once, then visit only this prefix.
+    private func completions(_ prefix: String) -> ArraySlice<String> {
+        var lo = 0, hi = sortedWords.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if sortedWords[mid] < prefix { lo = mid + 1 } else { hi = mid }
+        }
+        return sortedWords[lo...].prefix { $0.hasPrefix(prefix) }
     }
 
-    /// Highest-frequency dictionary word that STARTS WITH `prefix` (lowercased) —
-    /// instant word completion with no model involved. Returns nil when the best
-    /// hit is the prefix itself (word already complete), the prefix is unknown, or
-    /// the hit is too rare to be a confident guess. Linear scan: called once per
-    /// keystroke, same cost class as `isKnownOrPrefix`.
+    func isKnownOrPrefix(_ candidate: String) -> Bool {
+        !isReady || candidate.isEmpty || !completions(candidate.lowercased()).isEmpty
+    }
+
     func topCompletion(prefix: String) -> String? {
         guard isReady, prefix.count >= 3 else { return nil }
         let p = prefix.lowercased()
-        var best: (word: String, freq: Int)?
-        for (word, freq) in words where word.count > p.count && word.hasPrefix(p) {
-            if best == nil || freq > best!.freq { best = (word, freq) }
+        let matches = completions(p).filter { $0.count > p.count }
+        guard let word = matches.max(by: { words[$0]! < words[$1]! }),
+              words[word]! >= max(1000, words[p] ?? 0) else { return nil }
+        return word
+    }
+
+    /// Review only. Preserve known prefixes and the initial letter. Allow
+    /// one adjacent swap or one repeated key, never an arbitrary substitution.
+    func repairedCompletions(_ prefix: String) -> [String] {
+        guard (5...14).contains(prefix.count), prefix.utf8.allSatisfy({ (97...122).contains($0) }),
+              !isKnownOrPrefix(prefix) else { return [] }
+        let letters = Array(prefix)
+        var hits = Set<String>()
+        for index in 1..<letters.count {
+            var variant = letters
+            if letters[index] == letters[index - 1] {
+                variant.remove(at: index)
+            } else if index > 1 {
+                variant.swapAt(index, index - 1)
+            } else { continue }
+            for word in completions(String(variant)) where word.count <= variant.count + 7 &&
+                words[word]! >= 100_000 && word.allSatisfy(\.isLetter) {
+                hits.insert(word)
+            }
         }
-        guard let best, best.freq >= 1000 else { return nil }
-        // If the typed prefix is itself a common word, completing it is usually
-        // wrong more often than right ("the" → "them"?) — only complete past a
-        // complete word when the continuation is far more frequent.
-        if let ownFreq = words[p], ownFreq > best.freq { return nil }
-        return best.word
+        // Prefer the base form over duplicate inflections, such as receive,
+        // receives and received. Break ties deterministically across launches.
+        let distinct = hits.filter { word in
+            !["s", "d", "ed", "ing"].contains { suffix in
+                guard word.hasSuffix(suffix) else { return false }
+                let stem = String(word.dropLast(suffix.count))
+                return hits.contains(stem) || (suffix == "ing" && hits.contains(stem + "e"))
+            }
+        }
+        let ranked = distinct.sorted { a, b in
+            if words[a] == words[b] { return a < b }
+            return words[a]! > words[b]!
+        }
+        if let common = SpellingPolicy.commonCompletions(prefix).first, !ranked.contains(common) {
+            return [common]
+        }
+        return Array(ranked.prefix(3))
     }
 
     /// Best correction for `input`, or nil if it's already a known word or no
     /// confident suggestion exists.
-    func bestSuggestion(_ input: String) -> String? {
+    func bestSuggestion(_ input: String, language: String) -> String? {
         guard isReady else { return nil }
         let word = input.lowercased()
         if words[word] != nil { return nil }               // already valid
         guard word.count >= 3 else { return nil }
+        if language == "en", let slip = SpellingPolicy.commonSlips[word], words[slip] != nil {
+            return slip
+        }
 
-        var best: (word: String, dist: Int, freq: Int)?
+        var best: (word: String, freq: Int)?
         var considered = Set<String>()
-        for cand in candidateDeletes(word) {
+        for cand in deleteKeys(word) {
             guard let list = deletes[cand] else { continue }
             for candidateWord in list where !considered.contains(candidateWord) {
                 considered.insert(candidateWord)
-                let dist = Self.damerauOSA(word, candidateWord, max: maxEditDistance)
-                guard dist >= 0 else { continue }
                 let freq = words[candidateWord] ?? 0
-                if best == nil || dist < best!.dist || (dist == best!.dist && freq > best!.freq) {
-                    best = (candidateWord, dist, freq)
-                }
+                guard freq > (best?.freq ?? 0),
+                      Self.damerauOSA(word, candidateWord, max: 1) == 1 else { continue }
+                best = (candidateWord, freq)
             }
         }
         return best?.word
     }
 
-    // MARK: - Delete generation
-
-    private func editsPrefix(_ word: String) -> Set<String> {
-        let key = word.count > prefixLength ? String(word.prefix(prefixLength)) : word
-        var result: Set<String> = [key]
-        edits(key, distance: 0, into: &result)
-        return result
-    }
-
-    private func edits(_ word: String, distance: Int, into set: inout Set<String>) {
-        guard distance < maxEditDistance, word.count > 1 else { return }
-        let chars = Array(word)
-        for i in 0..<chars.count {
-            var deleted = chars
-            deleted.remove(at: i)
-            let s = String(deleted)
-            if set.insert(s).inserted {
-                edits(s, distance: distance + 1, into: &set)
-            }
+    /// The spelling policy accepts only one edit outside the explicit
+    /// common slips. Indexing every two-letter deletion wastes startup time
+    /// and memory on candidates that cannot pass that policy.
+    private func deleteKeys(_ word: String) -> Set<String> {
+        let key = word.prefix(7)
+        var result: Set<String> = [String(key)]
+        for index in key.indices {
+            result.insert(String(key[..<index] + key[key.index(after: index)...]))
         }
-    }
-
-    private func candidateDeletes(_ word: String) -> Set<String> {
-        let key = word.count > prefixLength ? String(word.prefix(prefixLength)) : word
-        var result: Set<String> = [key]
-        edits(key, distance: 0, into: &result)
         return result
     }
 

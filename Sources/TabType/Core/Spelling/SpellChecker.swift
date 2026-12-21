@@ -39,7 +39,7 @@ final class SpellChecker: @unchecked Sendable {
         guard Self.supported.contains(language), SpellingPolicy.eligible(word) else { return nil }
         let candidate: String? = await withCheckedContinuation { cont in
             queue.async { [weak self] in
-                cont.resume(returning: self?.ensureLoaded(language)?.bestSuggestion(word))
+                cont.resume(returning: self?.ensureLoaded(language)?.bestSuggestion(word, language: language))
             }
         }
         guard !Task.isCancelled, let candidate,
@@ -87,6 +87,20 @@ final class SpellChecker: @unchecked Sendable {
         return await dictCompletion(prefix: prefix, lang: "en")
     }
 
+    @MainActor func repairedCompletions(for prefix: String, language: String) async -> [String] {
+        guard language == "en", (5...14).contains(prefix.count) else { return [] }
+        let matches: [String] = await withCheckedContinuation { cont in
+            queue.async { [weak self] in
+                cont.resume(returning: self?.ensureLoaded(language)?.repairedCompletions(prefix) ?? [])
+            }
+        }
+        guard !matches.isEmpty, !Task.isCancelled else { return [] }
+        switch NativeSpelling.check(prefix, language: language) {
+        case .recognized, .unavailable: return []
+        case .noCorrection, .proposed: return matches
+        }
+    }
+
     private func dictCompletion(prefix: String, lang: String) async -> String? {
         await withCheckedContinuation { cont in
             queue.async { [weak self] in
@@ -110,7 +124,7 @@ final class SpellChecker: @unchecked Sendable {
                 if isPartial {
                     cont.resume(returning: !sym.isKnownOrPrefix(word.lowercased()))
                 } else {
-                    cont.resume(returning: sym.bestSuggestion(word) != nil)
+                    cont.resume(returning: sym.bestSuggestion(word, language: lang) != nil)
                 }
             }
         }
@@ -160,7 +174,7 @@ final class SpellChecker: @unchecked Sendable {
         ]
         for case let url? in urls {
             if let text = try? String(contentsOf: url, encoding: .utf8) {
-                let sym = SymSpell(maxEditDistance: 2, prefixLength: 7)
+                let sym = SymSpell()
                 sym.load(contents: text)
                 Log.shared.info("SpellChecker ready [\(lang)]")
                 return sym

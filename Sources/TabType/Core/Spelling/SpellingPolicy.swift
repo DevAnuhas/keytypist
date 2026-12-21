@@ -51,7 +51,7 @@ enum SpellingPolicy {
 
     // Short tokens and arbitrary substitutions are especially ambiguous. Only
     // allow specific common slips, or obvious mechanical errors in longer words.
-    private static let commonSlips = [
+    static let commonSlips = [
         "teh": "the", "adn": "and", "hte": "the", "tihs": "this", "taht": "that",
         "wiht": "with", "thsi": "this", "woudl": "would", "coudl": "could", "shoudl": "should",
         "recieve": "receive", "recieved": "received", "definately": "definitely",
@@ -59,6 +59,13 @@ enum SpellingPolicy {
         "neccessary": "necessary", "becuase": "because", "tommorow": "tomorrow",
         "tommorrow": "tomorrow", "untill": "until"
     ]
+
+    /// A known slip beats a mechanically similar but unrelated word.
+    /// This is only used to populate choices for explicit approval.
+    static func commonCompletions(_ prefix: String) -> [String] {
+        Set(commonSlips.filter { $0.key.hasPrefix(prefix) }.values)
+            .sorted { ($0.count, $0) < ($1.count, $1) }
+    }
 
     static func permits(_ word: String, fix: String, language: String,
                         native: NativeSpelling) -> Bool {
