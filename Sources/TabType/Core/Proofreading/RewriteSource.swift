@@ -25,10 +25,12 @@ struct RewriteSource {
     let text: String
     let range: NSRange
 
-    init?(_ input: PickerText, at location: Int, wholeParagraph: Bool = false) {
+    init?(_ input: PickerText, at location: Int, wholeParagraph: Bool = false, technical: Bool = false) {
+        if technical && TechnicalText.protected(input) { return nil }
         selection = !input.selected.isEmpty
         if selection {
             guard !wholeParagraph, input.range.length <= Self.limit,
+                  !technical || TechnicalText.tokens(in: input.selected).isEmpty,
                   Self.protectedSpans(input.selected).allSatisfy({ token in
                       token.hasPrefix("https://") || token.hasPrefix("http://") || token.hasPrefix("www.")
                   }),
@@ -53,7 +55,7 @@ struct RewriteSource {
         guard !wholeParagraph || (2...5).contains(spans.count),
               let first = spans.first, let last = spans.last else { return nil }
         let combined = NSUnionRange(first, last)
-        guard combined.length <= Self.limit, !Prose(paragraph).overlaps(combined),
+        guard combined.length <= Self.limit, !Prose(paragraph, technical: technical).overlaps(combined),
               spans.allSatisfy({ $0.length <= RewriteStyle.sentenceLimit }) else { return nil }
         text = (paragraph as NSString).substring(with: combined)
         guard text.contains(where: \.isLetter), text.split(whereSeparator: \.isWhitespace).count >= 2 else { return nil }
@@ -158,12 +160,21 @@ struct RewriteSource {
 
     static func risk(_ original: String, _ proposed: String) -> String? {
         if protectedSpans(original) != protectedSpans(proposed) { return "a link or protected text" }
+        // Compare equivalent forms without changing anything in the preview.
+        func facts(_ text: String) -> String {
+            text.replacingOccurrences(of: #"(?i)\b(we|i|you|they|it|she|he)['’]ll\b"#,
+                                      with: "$1 will", options: .regularExpression)
+                .replacingOccurrences(of: #"(?i)^I would like to ask you to\b"#,
+                                      with: "Please", options: .regularExpression)
+        }
+        let before = facts(original)
+        let after = facts(proposed)
         for (label, pattern) in protectedFacts {
             func matches(_ sentence: String) -> [String] {
                 pattern.matches(in: sentence, range: NSRange(location: 0, length: sentence.utf16.count))
                     .map { (sentence as NSString).substring(with: $0.range).lowercased() }
             }
-            if matches(original) != matches(proposed) { return label }
+            if matches(before) != matches(after) { return label }
         }
         func names(_ sentence: String) -> [String] {
             let words = sentence.split(whereSeparator: { !$0.isLetter })

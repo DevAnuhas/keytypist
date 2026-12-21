@@ -23,6 +23,16 @@ enum NativeProofreading {
                 marked.insert(integersIn: (span.location + range.location)..<(span.location + NSMaxRange(range)))
             }
         }
-        return findings.filter { !marked.contains(integersIn: $0.location..<NSMaxRange($0.range)) }
+        // Some hosts mark each word in a phrase separately. A plain space
+        // between fully marked words does not require another underline.
+        let source = value as NSString
+        return findings.filter { finding in
+            let indices = finding.location..<NSMaxRange(finding.range)
+            guard marked.intersects(integersIn: indices) else { return true }
+            return indices.contains { offset in
+                let character = source.character(at: offset)
+                return !marked.contains(offset) && character != 32 && character != 0x00a0
+            }
+        }
     }
 }

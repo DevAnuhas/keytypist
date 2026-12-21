@@ -32,6 +32,14 @@ final class ProofreadingTests: XCTestCase {
         XCTAssertTrue(AppSettings(defaults: defaults).proofreadAfterPause)
     }
 
+    func testEquivalentPromisesAndPoliteRequests() {
+        XCTAssertNil(RewriteSource.risk("I would like to ask you to share the draft.", "Please share the draft."))
+        XCTAssertNil(RewriteSource.risk("We will meet on Tuesday.", "We’ll meet on Tuesday."))
+        XCTAssertNotNil(RewriteSource.risk("We will meet on Tuesday.", "We might meet on Tuesday."))
+        XCTAssertNotNil(RewriteSource.risk("We will meet on Tuesday.", "We’ll meet on Thursday."))
+        XCTAssertNotNil(RewriteSource.risk("I would send the draft.", "Please send the draft."))
+    }
+
     func testOnlyAutomaticReviewHidesConfirmedNativeMarks() throws {
         let text = "👋 Please send teh invoice. I should of paid."
         let typo = (text as NSString).range(of: "teh")
@@ -58,6 +66,8 @@ final class ProofreadingTests: XCTestCase {
         XCTAssertEqual(visible(), [items[1]])
         attributed.addAttribute(.spellingState, value: grammar, range: (text as NSString).range(of: "of"))
         XCTAssertEqual(visible(), [items[1]], "A different warning on one word cannot hide a phrase")
+        attributed.addAttribute(.spellingState, value: grammar, range: (text as NSString).range(of: "should"))
+        XCTAssertTrue(visible().isEmpty, "Editors can leave the space between marked words unstyled")
         attributed.addAttribute(.spellingState, value: grammar, range: phrase)
         XCTAssertTrue(visible().isEmpty)
         attributed.setAttributes([.spellingState: spelling], range: typo)

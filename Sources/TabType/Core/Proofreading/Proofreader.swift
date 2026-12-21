@@ -71,9 +71,11 @@ actor Proofreader {
         return (paragraph, offset)
     }
 
-    func check(_ input: PickerText, exceptions: Set<String>, preferences: [WritingRule] = []) async -> [Finding] {
+    func check(_ input: PickerText, exceptions: Set<String>, preferences: [WritingRule] = [],
+               goal: WritingGoal? = nil) async -> [Finding] {
         guard !Task.isCancelled, let (paragraph, offset) = Self.paragraph(input) else { return [] }
-        let prose = Prose(paragraph)
+        if goal == .technical, TechnicalText.isCommand(paragraph) || TechnicalText.inFence(input.before) { return [] }
+        let prose = Prose(paragraph, technical: goal == .technical)
         let bytes = Array(prose.masked.utf8)
         guard let raw = bytes.withUnsafeBufferPointer({ kt_review($0.baseAddress, $0.count) }) else { return [] }
         defer { kt_free_review(raw) }
@@ -84,7 +86,7 @@ actor Proofreader {
         // Reserve spans for corrections before considering optional wording,
         // even when a longer style suggestion starts earlier in the text.
         let terms = Set(preferences.filter { $0.valid && $0.kind == .term }.flatMap(\.terms))
-        let local = WritingRules.findings(in: prose.masked, preferences: preferences)
+        let local = WritingRules.findings(in: prose.masked, preferences: preferences, goal: goal)
         for var issue in (local + issues).sorted(by: {
             if ($0.rule == "Personal") != ($1.rule == "Personal") { return $0.rule == "Personal" }
             if $0.kind != $1.kind { return $0.kind == .correction }

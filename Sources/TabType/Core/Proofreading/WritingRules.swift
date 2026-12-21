@@ -7,8 +7,9 @@ struct Prose {
     let masked: String
     let ranges: [NSRange]
 
-    init(_ text: String) {
-        ranges = Self.protected.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).map(\.range)
+    init(_ text: String, technical: Bool = false) {
+        let common = Self.protected.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).map(\.range)
+        ranges = technical ? common + TechnicalText.tokens(in: text) : common
         let copy = NSMutableString(string: text)
         for range in ranges.reversed() {
             copy.replaceCharacters(in: range, with: String(repeating: "x", count: range.length))
@@ -102,7 +103,15 @@ enum WritingRules {
                 "This can sound formal. Try a conversational phrase.")
     ]
 
-    static func findings(in text: String, preferences: [WritingRule]) -> [Finding] {
+    private static let professional = [
+        Pattern(#"\b(due to the fact that)\b"#, "because", "Readability", "State the reason directly with “because”."),
+        Pattern(#"\b(in order to)(?= [a-z])"#, "to", "Redundancy", "The shorter phrase usually conveys the same purpose."),
+        Pattern(#"\b(at this point in time)\b"#, "now", "Readability", "“Now” gives the same timing in one word."),
+        Pattern(#"\b(please do not hesitate to)(?= (?:contact|ask|call|email|reach)\b)"#, "please", "Readability",
+                "Invite a reply with a shorter, direct request.")
+    ]
+
+    static func findings(in text: String, preferences: [WritingRule], goal: WritingGoal? = nil) -> [Finding] {
         let full = NSRange(location: 0, length: text.utf16.count)
         var result = [Finding]()
         for rule in preferences.prefix(100) where rule.valid {
@@ -117,7 +126,8 @@ enum WritingRules {
                                       message: "You chose this wording in your personal dictionary."))
             }
         }
-        for rule in patterns {
+        let active = goal == .professional ? patterns + professional : patterns
+        for rule in active {
             for hit in rule.expression.matches(in: text, range: full) {
                 let range = hit.range(at: 1)
                 let original = (text as NSString).substring(with: range)
