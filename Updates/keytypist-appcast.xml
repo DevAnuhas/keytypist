@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.12.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.12.0</link><pubDate>Mon, 21 Dec 2026 21:47:27 GMT</pubDate><description sparkle:format="markdown">## Review longer writing
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.13.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.13.0</link><pubDate>Mon, 21 Dec 2026 22:31:09 GMT</pubDate><description sparkle:format="markdown">## Writing goals by app
+
+- Choose **Casual**, **Professional** or **Technical** from the menu bar. Save website goals in **Settings → Apps → Websites**.
+- Get shorter chat completions, extra wording suggestions for email and protection for common commands and identifiers.
+- See fewer duplicate underlines. **Control + Option + P** still opens the full review.</description><sparkle:version>29</sparkle:version><sparkle:shortVersionString>2.13.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.13.0/KeyTypist-2.13.0-arm64.dmg" length="29893059" type="application/octet-stream" sparkle:edSignature="Ue+Pxe31M2S2jB9ZAaw/WAygPSD0EU7RmxNUlV3nWQqVJEiC7ffan7hvk6vaAbtMoijOAKEe/qd1zSOu2E+GAQ=="></enclosure></item><item><title>KeyTypist 2.12.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.12.0</link><pubDate>Mon, 21 Dec 2026 21:47:27 GMT</pubDate><description sparkle:format="markdown">## Review longer writing
 
 - Press **Control + Option + P** to review a document in supported editors.
 - Spot inconsistent spelling, brand capitalization and apostrophes.
@@ -61,17 +65,7 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 ## Updates
 
-- Short headings and bullets make release notes easier to scan.</description><sparkle:version>20</sparkle:version><sparkle:shortVersionString>2.6.1</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.6.1/KeyTypist-2.6.1-arm64.dmg" length="21773428" type="application/octet-stream" sparkle:edSignature="c4hZFypWvEkSg8WuPXfaXAcJZ0qdlLohDveEczVEailKXLluVzsiUcK+YiK9bsrUMDj4g7dd6jliVGaEhoxsBQ=="></enclosure></item><item><title>KeyTypist 2.6.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.6.0</link><pubDate>Thu, 17 Dec 2026 13:23:06 GMT</pubDate><description sparkle:format="markdown">## Word choices
-
-- Choosing a word with **1–4** no longer adds a digit to your text.
-- Next-word suggestions can appear after a space.
-- Moving the caret cancels a pending replacement.
-
-## Settings
-
-- Turn on alternatives and synonyms separately in **Text Tools**.
-- Retry text recognition in **Context**.
-- See usage counts and wait times in **Advanced**.</description><sparkle:version>19</sparkle:version><sparkle:shortVersionString>2.6.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.6.0/KeyTypist-2.6.0-arm64.dmg" length="21770609" type="application/octet-stream" sparkle:edSignature="vxO8xOGeCLxJIvJO8tFdP2qz/aMOM9NE3BBnw0z63t3PClmw2BlK0fUZzdtdKZBo9Kbl3CmDUccr0G5x/dzMBw=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: sW7ShJD8G2rg+O3GKG9Q3TBYerEQlFTw0jDF8XXf5rm/bpKLKNPO/Mq5gJJ8wJqbS8L3UnKomgBKyher7FWpDQ==
-length: 10900
+- Short headings and bullets make release notes easier to scan.</description><sparkle:version>20</sparkle:version><sparkle:shortVersionString>2.6.1</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.6.1/KeyTypist-2.6.1-arm64.dmg" length="21773428" type="application/octet-stream" sparkle:edSignature="c4hZFypWvEkSg8WuPXfaXAcJZ0qdlLohDveEczVEailKXLluVzsiUcK+YiK9bsrUMDj4g7dd6jliVGaEhoxsBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: FCOMCm9iUBBPg8YBFO8+9K3hS4vecl71aq0AmD4iGU2s1SDHH+uv9Et9zk/WWXp5MkulLzJ1LEYfhxf2LaD7CQ==
+length: 10911
 -->
