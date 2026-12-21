@@ -26,6 +26,23 @@ final class WritingQualityTests: XCTestCase {
         }
     }
 
+    func testAutomaticChoicesWaitForReviewAndCannotEraseAnIssue() {
+        var pause = ChoicePause()
+        XCTAssertTrue(pause.canOpen(underlined: false))
+        pause.beginReview()
+        XCTAssertFalse(pause.canOpen(underlined: false))
+        XCTAssertFalse(pause.finishReview(hasIssues: true))
+        XCTAssertFalse(pause.canOpen(underlined: true))
+        pause.beginReview()
+        XCTAssertFalse(pause.canOpen(underlined: false))
+        XCTAssertTrue(pause.finishReview(hasIssues: false))
+        XCTAssertFalse(pause.finishReview(hasIssues: false))
+        pause.beginReview()
+        XCTAssertFalse(pause.canOpen(underlined: false))
+        pause.cancelReview()
+        XCTAssertFalse(pause.finishReview(hasIssues: false))
+    }
+
     func testBurstCoalescingAndQuietPeriod() {
         var pace = SuggestionTiming()
         pace.edit(gap: 0.06)

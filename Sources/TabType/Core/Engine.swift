@@ -680,7 +680,9 @@ final class Engine {
             guard let self, self.pickerGeneration == generation, self.lastKeystrokeAt == edit,
                   self.settings.alternativesAfterDelay else { return }
             self.pickerTimer = nil
-            self.showWordAlternatives(automatic: true)
+            if self.choicePause.canOpen(underlined: self.review.visible) {
+                self.showWordAlternatives(automatic: true)
+            }
         }
         pickerTimer = timer
         DispatchQueue.main.asyncAfter(deadline: .now() + PickerPause.remaining(
@@ -1766,6 +1768,7 @@ final class Engine {
     private var technicalReview = false
 
     private func cancelReview() {
+        choicePause.cancelReview()
         document = nil
         rewriteTask?.cancel()
         rewriteTask = nil
@@ -1781,7 +1784,15 @@ final class Engine {
                                continuing previous: DocumentReview? = nil, resumeAt: Int = 0) {
         cancelReview()
         let revision = privacyRevision
+        if automatic { choicePause.beginReview() }
         reviewTask = Task { [weak self] in
+            defer {
+                if automatic, !Task.isCancelled, let self,
+                   self.choicePause.finishReview(hasIssues: self.review.visible),
+                   self.privacyRevision == revision, self.pickerTarget == nil {
+                    self.showWordAlternatives(automatic: true)
+                }
+            }
             if automatic { try? await Task.sleep(for: .milliseconds(400)) }
             guard let self, !Task.isCancelled, self.privacyRevision == revision,
                   !automatic || (self.settings.proofreadAfterPause && !self.alternatives.waitingForInput),
@@ -1828,6 +1839,7 @@ final class Engine {
             }
             var items = visibleIssues()
             guard !items.isEmpty || !automatic else { return }
+            if automatic { _ = self.choicePause.finishReview(hasIssues: true) }
             if !items.isEmpty, previous == nil { Statistics.shared.count(.offered, by: items.count) }
             let frame = AccessibilityBridge.elementFrame(of: field)
             self.document = session
