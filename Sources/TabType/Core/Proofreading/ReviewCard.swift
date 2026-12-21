@@ -83,9 +83,13 @@ struct ReviewCard: View {
     let index: Int
     let mode: ReviewPanel.Mode
     let canRewrite: Bool
+    var document: String?
+    var skipped = 0
     let action: (ReviewPanel.Action) -> Void
     @Environment(\.colorScheme) private var scheme
     private var item: Finding { items[index] }
+
+    private var showsList: Bool { document == nil ? mode == .overview : mode == .card }
 
     private var header: some View {
         HStack(spacing: 1) {
@@ -101,11 +105,11 @@ struct ReviewCard: View {
                 Button { action(.overview) } label: {
                     HStack(spacing: 4) {
                         Text("\(index + 1)/\(items.count)").monospacedDigit()
-                        Image(systemName: mode == .overview ? "chevron.up" : "chevron.down").font(.system(size: 8))
+                        Image(systemName: showsList ? "chevron.up" : "chevron.down").font(.system(size: 8))
                     }.padding(.horizontal, 4).frame(height: 22)
                 }
-                .accessibilityLabel("Review all").accessibilityValue("\(index + 1) of \(items.count)")
-                .help("Review all  ⌃⌥L")
+                .accessibilityLabel(document != nil && showsList ? "Collapse suggestions" : "Review all").accessibilityValue("\(index + 1) of \(items.count)")
+                .help(showsList ? "Collapse suggestions  ⌃⌥L" : "Review all  ⌃⌥L")
                 IconButton(symbol: "chevron.right", title: "Next suggestion", hint: "Next suggestion  ⇧⇥") {
                     action(.open((index + 1) % items.count))
                 }
@@ -144,34 +148,56 @@ struct ReviewCard: View {
     }
 
     private var overview: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                ForEach(items.indices, id: \.self) { i in
-                    let issue = items[i]
-                    Button { action(.open(i)) } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: issue.kind.icon).foregroundStyle(issue.kind.ink(scheme))
-                                .frame(width: 14)
-                            Text(verbatim: display(issue.original)).foregroundStyle(.secondary)
-                            Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary)
-                            Text(verbatim: display(issue.replacement)).fontWeight(.medium).layoutPriority(1)
-                            Spacer(minLength: 0)
-                            if index == i { Image(systemName: "checkmark").font(.caption2) }
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(items.indices, id: \.self) { i in
+                        let issue = items[i]
+                        Button { action(.open(i)) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: issue.kind.icon).foregroundStyle(issue.kind.ink(scheme))
+                                    .frame(width: 14)
+                                Text(verbatim: display(issue.original)).foregroundStyle(.secondary)
+                                Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary)
+                                Text(verbatim: display(issue.replacement)).fontWeight(.medium).layoutPriority(1)
+                                Spacer(minLength: 0)
+                                if index == i { Image(systemName: "checkmark").font(.caption2) }
+                            }
+                            .padding(.horizontal, 6).lineLimit(1).frame(height: 28)
+                            .background(index == i ? issue.kind.mark.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         }
-                        .padding(.horizontal, 6).lineLimit(1).frame(height: 28)
-                        .background(index == i ? issue.kind.mark.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .accessibilityLabel("Review suggestion \(i + 1)")
+                        .accessibilityValue("\(issue.label), \(issue.original) to \(issue.replacement)")
+                        .help("\(issue.label) • \(issue.original) → \(issue.replacement)")
                     }
-                    .accessibilityLabel("Review suggestion \(i + 1)")
-                    .accessibilityValue("\(issue.label), \(issue.original) to \(issue.replacement)")
-                    .help("\(issue.label) • \(issue.original) → \(issue.replacement)")
                 }
             }
+            .onAppear { reader.scrollTo(index, anchor: .center) }
         }
         .frame(height: CGFloat(min(items.count, 5)) * 28).font(.system(size: 12))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let document, let range = Range(item.range, in: document) {
+                let prefix = document[..<range.lowerBound]
+                let line = prefix.lazy.filter(\.isNewline).count + 1
+                let before = prefix.suffix(42).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? ""
+                let after = document[range.upperBound...].prefix(54).prefix { !$0.isNewline }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label("Document", systemImage: "doc.text").font(.headline)
+                        Spacer()
+                        Text("Paragraph \(line)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    (Text(verbatim: String(before)) + Text(verbatim: item.original).bold().underline() +
+                        Text(verbatim: String(after)))
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if skipped > 0 {
+                        Text("Skipped \(skipped) long or unsupported passages").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(11)
+            }
             header
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(item.choices.enumerated()), id: \.offset) { i, choice in
@@ -182,7 +208,10 @@ struct ReviewCard: View {
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 5).padding(.vertical, 4)
                 }
-                if mode == .overview { overview }
+                if showsList && items.count > 1 {
+                    Divider().padding(.vertical, 4)
+                    overview
+                }
             }.padding(.horizontal, 6).padding(.vertical, 5)
             Divider().opacity(0.6)
             HStack(spacing: 1) {
@@ -208,7 +237,12 @@ struct ReviewCard: View {
                 }
             }.font(.system(size: 11)).foregroundStyle(.secondary)
                 .padding(.horizontal, 6).padding(.vertical, 2)
-        }.cardSurface(width: 254)
+            if document != nil {
+                Divider()
+                Text("⇥ Apply     ⇧⇥ Next     ⌃⌥I Ignore     Esc Close")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(10)
+            }
+        }.cardSurface(width: document == nil ? 254 : 288)
     }
 }
 
@@ -229,7 +263,7 @@ struct RewriteCard: View {
                         action(.open(back))
                     }
                 }
-                Label(source.wholeParagraph ? "Rewrite paragraph" : "Rewrite sentence", systemImage: "wand.and.stars")
+                Label(source.selection ? "Rewrite selection" : source.wholeParagraph ? "Rewrite paragraph" : "Rewrite sentence", systemImage: "wand.and.stars")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Finding.Kind.suggestion.ink(scheme))
                 Spacer()
@@ -240,7 +274,7 @@ struct RewriteCard: View {
                 }
                 IconButton(symbol: "xmark", title: "Close", hint: "Close  Esc") { action(.close) }
             }
-            if back == nil && mode == .styles {
+            if back == nil && !source.selection && mode == .styles {
                 Label("No issues found in this paragraph", systemImage: "checkmark.circle")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -255,9 +289,9 @@ struct RewriteCard: View {
             }
             if modelReady {
                 HStack(spacing: 4) {
-                    ForEach(RewriteStyle.allCases, id: \.self) { style in
+                    ForEach(source.styles, id: \.self) { style in
                         Button { action(.rewrite(style)) } label: {
-                            Text(style.rawValue).font(.system(size: 11, weight: .medium))
+                            Text(source.label(style)).font(.system(size: 11, weight: .medium))
                                 .frame(maxWidth: .infinity, minHeight: 24)
                                 .background(style == mode.style ? Finding.Kind.suggestion.mark.opacity(0.19) : .primary.opacity(0.06),
                                             in: RoundedRectangle(cornerRadius: 6))
@@ -278,13 +312,17 @@ struct RewriteCard: View {
                         Text("Replace  ⇥").font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 6)
                             .background(acceptColor, in: RoundedRectangle(cornerRadius: 6))
-                    }.accessibilityLabel(source.wholeParagraph ? "Replace paragraph" : "Replace sentence").help("Replace  Tab")
+                    }.accessibilityLabel(source.selection ? "Replace selection" : source.wholeParagraph ? "Replace paragraph" : "Replace sentence").help("Replace  Tab")
                 }
+            case .blocked(_, let risk):
+                Label("Could change \(risk). Your text was left alone.", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(Finding.Kind.suggestion.ink(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
             case .unavailable:
                 Text("No suitable rewrite. Try another style.").font(.callout)
             default:
                 if modelReady {
-                    Text("⌃⌥R for concise • ⇧⇥ to change style").font(.caption).foregroundStyle(.secondary)
+                    Text(source.selection ? "⌃⌥R Shorter • ⇧⇥ Change style" : "⌃⌥R for concise • ⇧⇥ to change style").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }.padding(11).cardSurface(width: source.wholeParagraph ? 322 : 294)

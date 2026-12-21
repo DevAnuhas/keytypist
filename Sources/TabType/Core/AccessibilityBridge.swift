@@ -226,13 +226,17 @@ enum AccessibilityBridge {
     /// location (caret == zero-length selection).
     /// Length of the field's text in UTF-16 units — `AXNumberOfCharacters` (cheap,
     /// no copy of the text), else the value's length.
-    static func textLength(of element: AXUIElement) -> Int? {
+    static func reportedTextLength(of element: AXUIElement) -> Int? {
         var value: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &value) == .success,
            let n = value as? Int {
             return n
         }
-        return stringValue(of: element)?.utf16.count
+        return nil
+    }
+
+    static func textLength(of element: AXUIElement) -> Int? {
+        reportedTextLength(of: element) ?? stringValue(of: element)?.utf16.count
     }
 
     static func caretOffset(of element: AXUIElement) -> Int? {

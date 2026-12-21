@@ -11,11 +11,11 @@ import TabTypeKit
 
     enum Mode: Equatable {
         case card, explanation, overview, styles
-        case writing(RewriteStyle), preview(RewriteStyle, String), unavailable(RewriteStyle)
+        case writing(RewriteStyle), preview(RewriteStyle, String), unavailable(RewriteStyle), blocked(RewriteStyle, String)
 
         var style: RewriteStyle? {
             switch self {
-            case .writing(let style), .preview(let style, _), .unavailable(let style): return style
+            case .writing(let style), .preview(let style, _), .unavailable(let style), .blocked(let style, _): return style
             default: return nil
             }
         }
@@ -24,7 +24,7 @@ import TabTypeKit
     /// Only an explicitly opened card owns keys. Return and digits always
     /// belong to the editor. Never use the observation tap to accept an edit.
     static func shortcuts(index: Int, total: Int, canProtect: Bool, choices: Int = 1,
-                          mode: Mode = .card, canRewrite: Bool = true, canSwitch: Bool = false) -> [KeyBinding: Action] {
+                          mode: Mode = .card, canRewrite: Bool = true, canSwitch: Bool = false, selection: Bool = false) -> [KeyBinding: Action] {
         var keys: [KeyBinding: Action] = [.escape: .close]
         let chord: CGEventFlags = [.maskControl, .maskAlternate]
         if canRewrite { keys[KeyBinding(keyCode: 15, flags: chord)] = .rewrite(.concise) }
@@ -32,11 +32,12 @@ import TabTypeKit
             keys[KeyBinding(keyCode: 15, flags: chord.union(.maskShift))] = .switchScope
         }
         if let style = mode.style {
-            keys[.shiftTab] = .rewrite(style.next)
+            let next: RewriteStyle = style == .concise ? .clear : style == .clear ? .friendly : .concise
+            keys[.shiftTab] = .rewrite(selection ? next : style.next)
             if case .preview = mode { keys[.tab] = .applyRewrite }
             return keys
         }
-        if mode == .styles && canRewrite { keys[.shiftTab] = .rewrite(.friendly) }
+        if mode == .styles && canRewrite { keys[.shiftTab] = .rewrite(selection ? .clear : .friendly) }
         guard total > 0, mode != .styles else { return keys }
         if total > 1 {
             keys[.shiftTab] = .open((index + 1) % total)
@@ -72,7 +73,8 @@ import TabTypeKit
     }
 
     func show(_ findings: [Finding], at index: Int?, field: AXUIElement,
-              mode: Mode = .card, source: RewriteSource? = nil, modelReady: Bool = false, canSwitch: Bool = false,
+              mode: Mode = .card, source: RewriteSource? = nil, input: PickerText,
+              document: DocumentReview? = nil, modelReady: Bool = false, canSwitch: Bool = false,
               action: @escaping (Action) -> Void) {
         hide()
         let frame = AccessibilityBridge.elementFrame(of: field)
@@ -92,21 +94,35 @@ import TabTypeKit
                 present(RewriteCard(source: source, mode: mode, back: item.map { _ in index },
                                     modelReady: modelReady, canSwitch: canSwitch, action: action), by: rect)
             } else if item != nil {
-                present(ReviewCard(items: findings, index: index, mode: mode, canRewrite: source != nil,
-                                   action: action), by: rect)
+                let card = ReviewCard(items: findings, index: index, mode: mode, canRewrite: source != nil,
+                                      document: document == nil ? nil : input.value, skipped: document?.skipped ?? 0,
+                                      action: action)
+                if document != nil, let panel = SuggestionWindow.make(card, by: frame ?? rect, sidebar: true) {
+                    windows.append(panel)
+                } else { present(card, by: rect) }
             } else { return }
             expanded = visible
             if expanded {
                 perform = action
                 bindings = Self.shortcuts(index: index, total: findings.count, canProtect: item?.exception != nil,
                                           choices: item?.choices.count ?? 0, mode: mode,
-                                          canRewrite: source != nil && modelReady, canSwitch: canSwitch)
+                                          canRewrite: source != nil && modelReady, canSwitch: canSwitch,
+                                          selection: source?.selection == true)
             }
             return
         }
         if findings.isEmpty {
             if let rect = caret ?? frame {
-                present(Text("No suggestions for this paragraph").font(.callout).padding(10)
+                let message: String
+                if let document {
+                    message = document.skipped == 0 ? "No more document suggestions" :
+                        "No more suggestions. Skipped \(document.skipped) passages."
+                } else if !input.selected.isEmpty {
+                    message = Prose(input.selected).ranges.isEmpty ?
+                        "Select up to five short English sentences (600 characters)." :
+                        "Select text without links or code to protect them from changes."
+                } else { message = "No suggestions for this paragraph" }
+                present(Text(message).font(.callout).frame(maxWidth: 264).fixedSize(horizontal: false, vertical: true).padding(10)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10)), by: rect)
             }
             return
@@ -135,14 +151,17 @@ import TabTypeKit
 }
 
 @MainActor enum SuggestionWindow {
-    static func make<V: View>(_ view: V, by rect: CGRect, underline: Bool = false) -> NSPanel? {
+    static func make<V: View>(_ view: V, by rect: CGRect, underline: Bool = false, sidebar: Bool = false) -> NSPanel? {
         let anchor = NSRect(x: rect.minX, y: NSScreen.primaryHeight - rect.maxY, width: rect.width, height: rect.height)
         guard let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(anchor) }) else { return nil }
         let area = screen.visibleFrame.insetBy(dx: 5, dy: 5)
         let content = ClickableHostingView(rootView: view)
         let size = content.fittingSize
         var origin = NSPoint(x: anchor.minX, y: anchor.minY - size.height - 5)
-        if underline {
+        if sidebar {
+            origin.x = anchor.maxX + size.width + 8 <= area.maxX ? anchor.maxX + 8 : area.maxX - size.width
+            origin.y = min(max(anchor.maxY - size.height, area.minY), area.maxY - size.height)
+        } else if underline {
             origin.y = anchor.minY - 2
             guard area.contains(NSRect(origin: origin, size: size)) else { return nil }
         } else {

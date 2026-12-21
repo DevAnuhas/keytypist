@@ -48,6 +48,12 @@ final class AppSettings: ObservableObject {
     @Published var appPauseKey: KeyBinding { didSet { saveBinding(appPauseKey, Keys.appPauseKey) } }
     @Published var wordAlternativesKey: KeyBinding { didSet { saveBinding(wordAlternativesKey, Keys.wordAlternativesKey) } }
     @Published var proofreadKey: KeyBinding { didSet { saveBinding(proofreadKey, Keys.proofreadKey) } }
+    @Published var englishConvention: EnglishConvention {
+        didSet {
+            defaults.set(englishConvention.rawValue, forKey: Keys.englishConvention)
+            privacyRevision = UUID()
+        }
+    }
     @Published var proofreadAfterPause: Bool {
         didSet { defaults.set(proofreadAfterPause, forKey: Keys.proofreadAfterPause) }
     }
@@ -345,6 +351,7 @@ final class AppSettings: ObservableObject {
         appPauseKey = AppSettings.loadBinding(Keys.appPauseKey, default: .controlOptionCommandP, defaults: defaults)
         wordAlternativesKey = AppSettings.loadBinding(Keys.wordAlternativesKey, default: .controlOptionSpace, defaults: defaults)
         proofreadKey = AppSettings.loadBinding(Keys.proofreadKey, default: KeyBinding(keyCode: 35, flags: [.maskControl, .maskAlternate]), defaults: defaults)
+        englishConvention = defaults.string(forKey: Keys.englishConvention).flatMap(EnglishConvention.init) ?? .document
         proofreadAfterPause = defaults.object(forKey: Keys.proofreadAfterPause) as? Bool ?? true
 
         Log.shared.verbose = verboseLog
@@ -435,6 +442,7 @@ final class AppSettings: ObservableObject {
         static let appPauseKey = "appPauseKey"
         static let wordAlternativesKey = "wordAlternativesKey"
         static let proofreadKey = "proofreadKey"
+        static let englishConvention = "englishConvention"
         static let proofreadAfterPause = "proofreadAfterPause"
     }
 }

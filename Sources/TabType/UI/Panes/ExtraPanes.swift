@@ -81,8 +81,13 @@ struct TextToolsPane: View {
                     Label("Writing suggestions", systemImage: Finding.Kind.suggestion.icon)
                         .foregroundStyle(Finding.Kind.suggestion.ink(colorScheme))
                 }.font(.caption.weight(.medium))
+                Picker("Review spelling", selection: $settings.englishConvention) {
+                    ForEach(EnglishConvention.allCases, id: \.self) { convention in
+                        Text(convention.rawValue).tag(convention)
+                    }
+                }
                 Text(settings.proofreadKey.isSet
-                     ? "Press \(settings.proofreadKey.displayString) to review a paragraph or rewrite a sentence or paragraph on your Mac. Tab applies, Shift + Tab moves to the next suggestion, and Esc closes."
+                     ? "Press \(settings.proofreadKey.displayString) to review a document or rewrite selected text. Match document follows the first regional spelling. Tab applies, Shift + Tab moves on, and Esc closes."
                      : "Click an underline to review this paragraph on your Mac, or set a shortcut in Shortcuts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -188,7 +193,7 @@ struct ShortcutsPane: View {
                 KeyRecorderRow(title: "Accept word", binding: $settings.acceptWordKey)
                 KeyRecorderRow(title: "Accept whole suggestion", binding: $settings.acceptAllKey)
                 KeyRecorderRow(title: "Dismiss", binding: $settings.dismissKey)
-                KeyRecorderRow(title: "Proofread paragraph", binding: $settings.proofreadKey)
+                KeyRecorderRow(title: "Review or rewrite", binding: $settings.proofreadKey)
                 KeyRecorderRow(title: "Word alternatives", binding: $settings.wordAlternativesKey)
                 KeyRecorderRow(title: "Force a suggestion", binding: $settings.forceActivateKey)
                 KeyRecorderRow(title: "Pause in current app (5 min)", binding: $settings.appPauseKey)

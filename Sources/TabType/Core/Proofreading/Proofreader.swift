@@ -37,6 +37,7 @@ struct Finding: Decodable, Equatable, Sendable {
     }
     var label: String {
         if rule == "Personal" { return category }
+        if rule == "Consistency" { return "Consistency" }
         if ["Direct", "Uncertain", "Formal"].contains(category) { return "Tone · " + category }
         if rule == "ModalOf" || rule == "LetsConfusion" { return "Grammar" }
         switch category {
