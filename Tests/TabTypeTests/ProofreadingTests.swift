@@ -169,6 +169,46 @@ final class ProofreadingTests: XCTestCase {
         }
     }
 
+    @MainActor func testDelayedParagraphSelectionRequiresAnExactAcknowledgement() async throws {
+        let input = try field("Please send me the slides. Please send me the report.")
+        let source = try XCTUnwrap(RewriteSource(input, at: 0, wholeParagraph: true))
+        let edit = try XCTUnwrap(source.edit(in: input, proposal: "Send me the slides. Send me the report."))
+        let selected = try XCTUnwrap(PickerText(input.value, range: edit.range))
+
+        // Each notification wakes a fresh read. An unrelated notification
+        // can arrive before Chromium has published the selection.
+        func confirms(_ snapshots: [PickerText?]) async -> Bool {
+            let (events, continuation) = AsyncStream<Void>.makeStream()
+            for _ in snapshots.dropFirst() { continuation.yield() }
+            continuation.finish()
+            var states = snapshots.makeIterator()
+            return await edit.confirmSelection(changes: events) { states.next() ?? nil }
+        }
+        let ready = await confirms([selected])
+        let delayed = await confirms([input, input, selected])
+        let unchanged = await confirms([input])
+        let lostFocus = await confirms([input, nil, selected])
+        let moved = await confirms([input, try field(input.value, at: 2), selected])
+        let changed = await confirms([input, try field("Other text."), selected])
+        XCTAssertTrue(ready)
+        XCTAssertTrue(delayed)
+        XCTAssertFalse(unchanged)
+        XCTAssertFalse(lostFocus)
+        XCTAssertFalse(moved)
+        XCTAssertFalse(changed)
+    }
+
+    func testCancelledSelectionRestoresOnlyTheOriginalOrRequestedRange() throws {
+        let input = try field("Send the slides. Send the report.")
+        let source = try XCTUnwrap(RewriteSource(input, at: 0, wholeParagraph: true))
+        let edit = try XCTUnwrap(source.edit(in: input, proposal: "Send slides. Send reports."))
+        XCTAssertTrue(edit.canRestoreSelection(input)) // Selection is queued in the renderer.
+        XCTAssertTrue(edit.canRestoreSelection(try XCTUnwrap(PickerText(input.value, range: edit.range))))
+        XCTAssertFalse(edit.canRestoreSelection(try field(input.value, at: 5)))
+        XCTAssertFalse(edit.canRestoreSelection(try field("Send the slides. Send the charts.")))
+        XCTAssertFalse(edit.canRestoreSelection(edit.result))
+    }
+
     func testLateEditorPublicationNeverRestoresTheOldCaret() throws {
         let input = try field("Send it,please.")
         let issue = Finding(rule: "CommaFixes", category: "Punctuation", location: 7, length: 1,

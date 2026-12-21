@@ -93,6 +93,41 @@ extension CheckedEdit {
                   replacement: String(inserted), result: result)
     }
 
+    /// Re-read the target on each field notification before delivering the edit.
+    /// Only the original caret may remain pending. A new caret, a different
+    /// value or a lost target invalidates this approval permanently.
+    @MainActor func confirmSelection(changes: AsyncStream<Void>, read: () -> PickerText?) async -> Bool {
+        var notifications = changes.makeAsyncIterator()
+        while !Task.isCancelled, let current = read(), current.value.utf16.elementsEqual(input.value.utf16) {
+            if current.range == range { return true }
+            guard current.range == input.range, await notifications.next() != nil else { return false }
+        }
+        return false
+    }
+
+    func canRestoreSelection(_ current: PickerText) -> Bool {
+        (current.range == input.range || current.range == range) &&
+            current.value.utf16.elementsEqual(input.value.utf16)
+    }
+
+    @MainActor private func waitForSelection(in target: PickerTarget, read: () -> PickerText?) async -> Bool {
+        let (changes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let observer = AXFieldObserver(pid: target.pid, element: target.element) { continuation.yield() }
+        if observer == nil { continuation.finish() }
+        // A silent editor must never hold an approval for a future selection.
+        let expiry = Task {
+            try await Task.sleep(for: .seconds(1))
+            continuation.finish()
+        }
+        defer {
+            expiry.cancel()
+            continuation.finish()
+            withExtendedLifetime(observer) {}
+        }
+        // The first read also covers a selection published during registration.
+        return await confirmSelection(changes: changes, read: read)
+    }
+
     /// Selection changes are asynchronous in Chromium. WebKit and Chromium
     /// can acknowledge an AXSelectedText write without inserting anything.
     /// Send one Unicode event pair to the verified PID and check the result.
@@ -125,20 +160,17 @@ extension CheckedEdit {
         }
         guard !Task.isCancelled, read() == input, select(range) else { return false }
 
-        // Roll back our own selection only BEFORE delivery. After posting,
-        // Chromium can still report the old value and selection while the
-        // editor is processing the key. Restoring input.range then would
-        // clobber the caret after the text changes.
-        for _ in 0..<4 {
-            if AccessibilityBridge.selectedRange(of: field) != input.range { break }
-            try? await Task.sleep(for: .milliseconds(3))
+        let confirmed: Bool
+        if AccessibilityBridge.selectedRange(of: field) == input.range {
+            confirmed = await waitForSelection(in: target, read: read)
+        } else {
+            confirmed = read() == selection
         }
-        guard !Task.isCancelled, read() == selection else {
-            if AccessibilityBridge.selectedRange(of: field) == range,
-               !AccessibilityBridge.isSecureField(field), !AccessibilityBridge.isCredentialField(field),
-               AccessibilityBridge.stringValue(of: field) == input.value {
-                _ = select(input.range)
-            }
+        guard confirmed, !Task.isCancelled else {
+            // Chromium may still have our selection queued. Queue the original
+            // caret behind it only in the unchanged target, before posting any
+            // key. Never move a user-selected caret or undo a delivered edit.
+            if let current = read(), canRestoreSelection(current) { _ = select(input.range) }
             return false
         }
         down.postToPid(target.pid)
