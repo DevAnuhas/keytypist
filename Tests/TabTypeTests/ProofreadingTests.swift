@@ -20,8 +20,11 @@ final class ProofreadingTests: XCTestCase {
         XCTAssertTrue(settings.proofreadAfterPause)
         XCTAssertNil(defaults.object(forKey: "proofreadAfterPause"))
 
+        XCTAssertEqual(settings.englishConvention, .document)
+        settings.englishConvention = .british
         settings.proofreadAfterPause = false
         let reopened = AppSettings(defaults: defaults)
+        XCTAssertEqual(reopened.englishConvention, .british)
         XCTAssertFalse(reopened.proofreadAfterPause)
         XCTAssertEqual(reopened.proofreadKey, settings.proofreadKey)
 
@@ -121,6 +124,22 @@ final class ProofreadingTests: XCTestCase {
         XCTAssertTrue(other.allSatisfy { $0.kind == .suggestion })
         let protected = await Proofreader.shared.check(input, exceptions: ["enough"])
         XCTAssertEqual(protected, [correction])
+    }
+
+    func testSelectionRewritePreservesSuffixAndRejectsChangedClaims() throws {
+        let value = "👋 Start. Avery will deliver 12 files tomorrow. End."
+        let span = (value as NSString).range(of: "Avery will deliver 12 files tomorrow.")
+        let input = try XCTUnwrap(PickerText(value, range: span))
+        let source = try XCTUnwrap(RewriteSource(input, at: span.location))
+        let edit = try XCTUnwrap(source.edit(in: input, proposal: "Avery will send 12 files tomorrow."))
+        XCTAssertEqual(edit.result.value, "👋 Start. Avery will send 12 files tomorrow. End.")
+        XCTAssertEqual(edit.result.after, " End.")
+        XCTAssertNil(source.edit(in: try field(value), proposal: edit.replacement))
+        for change in ["Avery might deliver 12 files tomorrow.", "Avery will deliver 12 files today.",
+                       "Casey will deliver 12 files tomorrow.", "Avery will not deliver 12 files tomorrow.",
+                       "Avery will deliver 17 files tomorrow.", "Avery will send 12 files tomorrow via example.com."] {
+            XCTAssertNil(source.edit(in: input, proposal: change), change)
+        }
     }
 
     func testRewriteTargetsOneSentenceAndPreservesNeighbors() throws {

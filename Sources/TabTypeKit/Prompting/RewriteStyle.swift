@@ -2,6 +2,7 @@ import Foundation
 
 public enum RewriteStyle: String, CaseIterable, Sendable {
     case concise = "Concise"
+    case clear = "Clear"
     case friendly = "Friendly"
     case professional = "Professional"
 
@@ -9,7 +10,7 @@ public enum RewriteStyle: String, CaseIterable, Sendable {
 
     public var next: Self {
         switch self {
-        case .concise: return .friendly
+        case .concise, .clear: return .friendly
         case .friendly: return .professional
         case .professional: return .concise
         }
@@ -26,6 +27,9 @@ public enum RewriteStyle: String, CaseIterable, Sendable {
         case .concise:
             examples = ("Please send the report by Friday.", "We need more time to review this proposal.",
                         "Can we meet tomorrow?")
+        case .clear:
+            examples = ("Send me the report by Friday, please.", "We need more time to review the proposal.",
+                        "Can we schedule a meeting tomorrow?")
         case .friendly:
             examples = ("Could you please send the report by Friday?", "We'd love a little more time to review this proposal.",
                         "Would you be free to meet tomorrow?")

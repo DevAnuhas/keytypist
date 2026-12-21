@@ -1047,6 +1047,7 @@ final class Engine {
                 self?.cancelReview()
             }
         reviewSettings = settings.$proofreadAfterPause.combineLatest(settings.$proofreadKey, settings.$writingRules, settings.$learnRejections)
+            .combineLatest(settings.$englishConvention)
             .dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
                 self?.cancelReview()
                 self?.refreshHotKeys()
@@ -1186,8 +1187,7 @@ final class Engine {
              settings.acceptWordKey, settings.acceptAllKey, settings.dismissKey].contains(settings.proofreadKey) {
             // Replaying Control-Option-P can insert a control character in
             // WebKit password inputs. Consume the dedicated shortcut once.
-            guard let target = pickerField(automatic: false, proofreading: true)?.0,
-                  target.input.selected.isEmpty else { return .swallow }
+            guard let target = pickerField(automatic: false, proofreading: true)?.0 else { return .swallow }
             cancelSpelling()
             clearSuggestion()
             requestReview(in: target.element, automatic: false, snapshot: target)
@@ -1758,8 +1758,10 @@ final class Engine {
     private var rewriteTask: Task<Void, Never>?
     private var reviewSettings: AnyCancellable?
     private var ignoredIssues = Set<Int>()
+    private var document: DocumentReview?
 
     private func cancelReview() {
+        document = nil
         rewriteTask?.cancel()
         rewriteTask = nil
         reviewTask?.cancel()
@@ -1770,7 +1772,8 @@ final class Engine {
         }
     }
 
-    private func requestReview(in field: AXUIElement, automatic: Bool, snapshot: PickerTarget? = nil) {
+    private func requestReview(in field: AXUIElement, automatic: Bool, snapshot: PickerTarget? = nil,
+                               continuing previous: DocumentReview? = nil, resumeAt: Int = 0) {
         cancelReview()
         let revision = privacyRevision
         reviewTask = Task { [weak self] in
@@ -1779,12 +1782,29 @@ final class Engine {
                   !automatic || (self.settings.proofreadAfterPause && !self.alternatives.waitingForInput),
                   self.pickerTarget == nil,
                   let target = self.pickerField(automatic: automatic, proofreading: true)?.0,
-                  CFEqual(field, target.element), target.input.selected.isEmpty,
+                  CFEqual(field, target.element), !automatic || target.input.selected.isEmpty,
                   snapshot == nil || snapshot == target else { return }
 
             let protected = self.settings.protectedWords.union(self.rejectedSpellings)
-            let findings = await Proofreader.shared.check(target.input, exceptions: protected,
-                                                          preferences: self.settings.writingRules)
+            let rules = self.settings.writingRules
+            let convention = self.settings.englishConvention
+            let full = !automatic && DocumentReview.supports(target.input,
+                reportedLength: AccessibilityBridge.reportedTextLength(of: field))
+            let session: DocumentReview?
+            let findings: [Finding]
+            if full || (!automatic && convention != .document && target.input.selected.isEmpty &&
+                        !target.input.value.contains(where: \.isNewline)) {
+                let scan = await DocumentReview.scan(target.input, convention: convention,
+                    protected: protected.union(rules.filter { $0.kind == .term && $0.valid }.flatMap(\.terms)),
+                    previous: previous) { passage in
+                    await Proofreader.shared.check(passage, exceptions: protected, preferences: rules)
+                }
+                findings = scan.findings
+                session = full ? scan : nil
+            } else {
+                session = nil
+                findings = await Proofreader.shared.check(target.input, exceptions: protected, preferences: rules)
+            }
             guard !Task.isCancelled, self.privacyRevision == revision, self.pickerTarget == nil,
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else { return }
             let candidates = findings.filter { issue in
@@ -1800,9 +1820,11 @@ final class Engine {
             }
             var items = unmarked(candidates)
             guard !items.isEmpty || !automatic else { return }
-            if !items.isEmpty { Statistics.shared.count(.offered, by: items.count) }
+            if !items.isEmpty, previous == nil { Statistics.shared.count(.offered, by: items.count) }
             let frame = AccessibilityBridge.elementFrame(of: field)
-            self.presentReview(items, target: target, index: automatic ? nil : 0,
+            self.document = session
+            let start = items.firstIndex { $0.location >= resumeAt } ?? 0
+            self.presentReview(items, target: target, index: automatic ? nil : start,
                                automatic: automatic, revision: revision)
             // Some editors mutate the value or move the window without AX notifications.
             var checkLateMarks = automatic
@@ -1837,15 +1859,19 @@ final class Engine {
         rewriteTask = nil
         let item = index.flatMap { items.indices.contains($0) ? items[$0] : nil }
         let location = item?.location ?? target.input.range.location
-        let sentence = index == nil ? nil : RewriteSource(target.input, at: location)
-        let full = index == nil ? nil : RewriteSource(target.input, at: location, wholeParagraph: true)
+        let position = document == nil ? target.input :
+            PickerText(target.input.value, range: NSRange(location: location, length: 0))
+        let context = index == nil || (document != nil && item == nil) ? nil : position
+        let sentence = context.flatMap { RewriteSource($0, at: location) }
+        let full = context.flatMap { RewriteSource($0, at: location, wholeParagraph: true) }
         let source = paragraph || sentence == nil ? full : sentence
         let page: ReviewPanel.Mode = items.isEmpty && source != nil && mode == .card ? .styles : mode
         let selected = items.isEmpty && source == nil ? nil : index
         if selected != nil { clearSuggestion() }
         let models = router.llama.models
         review.show(items, at: selected, field: target.element, mode: page, source: source,
-                    modelReady: models.isLoaded, canSwitch: sentence != nil && full != nil) { [weak self] action in
+                    input: target.input, document: document, modelReady: models.isLoaded,
+                    canSwitch: sentence != nil && full != nil) { [weak self] action in
             guard let self else { return }
             guard self.privacyRevision == revision,
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else {
@@ -1861,7 +1887,9 @@ final class Engine {
                 guard items.indices.contains(next) else { return }
                 self.presentReview(items, target: target, index: next, automatic: automatic, revision: revision)
             case .details: show(page == .explanation ? .card : .explanation)
-            case .overview: show(page == .overview ? .card : .overview)
+            case .overview:
+                if self.document != nil && page == .explanation { show(.card) }
+                else { show(page == .overview ? .card : .overview) }
             case .styles: show(.styles)
             case .switchScope:
                 self.presentReview(items, target: target, index: index, automatic: automatic,
@@ -1875,7 +1903,13 @@ final class Engine {
                 Statistics.shared.count(.ignored)
                 if item.label == "Spelling", let word = item.exception { self.settings.rejected(word) }
                 self.ignoredIssues.insert(item.dismissalKey)
-                let remaining = items.filter { $0.dismissalKey != item.dismissalKey }
+                let remaining: [Finding]
+                if self.document != nil {
+                    self.document?.ignore(item)
+                    remaining = items.filter { $0 != item }
+                } else {
+                    remaining = items.filter { $0.dismissalKey != item.dismissalKey }
+                }
                 if remaining.isEmpty || revision != self.privacyRevision {
                     self.cancelReview()
                 } else {
@@ -1887,7 +1921,8 @@ final class Engine {
                 show(.writing(style))
                 let request = models.inference.beginRequest()
                 self.rewriteTask = Task { [weak self] in
-                    let result = await source.proposal(style: style) { sentence in
+                    var risk: String?
+                    let result = await source.proposal(style: style, flag: { risk = $0 }) { sentence in
                         try? await models.inference.rewrite(sentence, style: style, template: template,
                                                            requestID: request)
                     }
@@ -1899,6 +1934,8 @@ final class Engine {
                     if let result, style != .concise || result.count < source.text.count,
                        source.edit(in: target.input, proposal: result) != nil {
                         next = .preview(style, result)
+                    } else if let risk {
+                        next = .blocked(style, risk)
                     } else {
                         next = .unavailable(style)
                     }
@@ -1919,6 +1956,8 @@ final class Engine {
 
     private func applyReview(_ edit: CheckedEdit, to target: PickerTarget, automatic: Bool,
                              revision: PrivacyRevision, recheck: Bool, rewrite: Bool = false) {
+        var session = document
+        session?.adjust(after: edit)
         cancelReview()
         cancelSpelling()
         clearSuggestion()
@@ -1941,9 +1980,10 @@ final class Engine {
                 if !Task.isCancelled { self?.reviewUndo = nil }
             }
             self.buffer = String(edit.result.before.suffix(self.expectedLimit))
-            if recheck, let updated = self.pickerField(automatic: automatic, proofreading: true)?.0,
+            if recheck || session != nil, let updated = self.pickerField(automatic: automatic, proofreading: true)?.0,
                updated.sameDestination(as: target), updated.input == edit.result {
-                self.requestReview(in: target.element, automatic: automatic, snapshot: updated)
+                self.requestReview(in: target.element, automatic: automatic, snapshot: updated,
+                                   continuing: session, resumeAt: session == nil ? 0 : edit.range.location)
             }
         }
     }
