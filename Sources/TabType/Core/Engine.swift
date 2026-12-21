@@ -638,6 +638,36 @@ final class Engine {
         armAlternatives()
     }
 
+    /// A model request can be skipped or spliced during rapid typing. Check
+    /// the published field once after a burst, independently of that request.
+    /// The next edit, navigation or focus change cancels the spelling task.
+    private func schedulePrefixRepair(in field: AXUIElement, endingIn last: Character) {
+        let revision = privacyRevision
+        let edited = lastKeystrokeAt
+        spellingTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let self, !Task.isCancelled, self.privacyRevision == revision,
+                  self.lastKeystrokeAt == edited, self.pickerTarget == nil, !self.review.expanded,
+                  self.settings.alternativesAfterDelay, !self.alternatives.waitingForInput,
+                  let (target, policy) = self.pickerField(automatic: true, proofreading: true),
+                  CFEqual(field, target.element), let prefix = target.input.repairablePrefix,
+                  prefix.last == last, !self.protectsSpelling(prefix, partial: true) else { return }
+            let fixes = await SpellChecker.shared.repairedCompletions(for: prefix, language: self.settings.autocorrectLanguage)
+            guard !Task.isCancelled, !fixes.isEmpty, self.privacyRevision == revision,
+                  self.lastKeystrokeAt == edited, self.pickerTarget == nil, !self.review.expanded,
+                  self.settings.alternativesAfterDelay, self.pickerField(automatic: true, proofreading: true)?.0 == target
+            else { return }
+            self.clearSuggestion()
+            let cap = policy.inputContextChars ?? AppSettings.inputContextChars
+            self.choiceSeed = ChoiceSeed(element: field, window: target.window,
+                                         page: target.page?.host == nil ? nil : target.page,
+                                         before: String(target.input.before.suffix(cap)),
+                                         after: String(target.input.after.prefix(300)),
+                                         words: [], automatic: true, repairs: fixes)
+            self.armAlternatives()
+        }
+    }
+
     private func armAlternatives() {
         guard settings.alternativesAfterDelay, let seed = choiceSeed, seed.automatic,
               pickerTarget == nil, !seed.repairs.isEmpty || PickerPause.eligible(before: seed.before, suggestion: currentSuggestion) else { return }
@@ -734,7 +764,7 @@ final class Engine {
         }
         let prefix = policy.terminalAgentOnly || AccessibilityBridge.isSearchOrAddressField(target.element)
             ? nil : input.repairablePrefix
-        let initial = continuations(seed?.words ?? [])
+        let initial = !automatic && prefix != nil ? [] : continuations(seed?.words ?? [])
         if !automatic || ChoicePause.useful(initial) {
             presentChoices(initial, for: target, since: requestedAt)
         }
@@ -747,8 +777,9 @@ final class Engine {
             }
             if let prefix, !self.protectsSpelling(prefix, partial: true) {
                 let fixes: [String]
-                if let seed { fixes = seed.repairs }
-                else {
+                if automatic || seed?.repairs.isEmpty == false {
+                    fixes = seed?.repairs ?? []
+                } else {
                     fixes = await SpellChecker.shared.repairedCompletions(for: prefix, language: self.settings.autocorrectLanguage)
                 }
                 guard !Task.isCancelled, self.pickerGeneration == generation else { return }
@@ -1411,6 +1442,11 @@ final class Engine {
                     scheduleSpelling(in: spellingField, undo: undo)
                 }
             }
+        }
+
+        if !isDeletion, settings.alternativesAfterDelay, settings.autocorrectLanguage == "en",
+           let spellingField, let last = chars.last, last.isASCII, last.isLowercase {
+            schedulePrefixRepair(in: spellingField, endingIn: last)
         }
 
         // Type-through: when the user types exactly what the ghost predicts, keep
@@ -2291,24 +2327,6 @@ final class Engine {
 
         Task { [weak self] in
             guard let self, self.privacyRevision == revision, self.scheduleToken == token else { return }
-            // A typo may have no model continuation. Arm the opt-in picker
-            // independently so the typo gate cannot hide a repair.
-            if self.settings.alternativesAfterDelay, !policy.terminalAgentOnly, let field = ctx.focused,
-               let (prefix, partial) = Engine.typoCheckToken(ctx.input), partial,
-               (5...14).contains(prefix.count), !self.protectsSpelling(prefix, partial: true),
-               Engine.partialMayBeTypo(prefix, context: screenContext + "\n" + ctx.input) {
-                let fixes = await SpellChecker.shared.repairedCompletions(for: prefix, language: self.settings.autocorrectLanguage)
-                guard self.privacyRevision == revision, self.scheduleToken == token, self.pickerTarget == nil else { return }
-                if !fixes.isEmpty, let live = self.pickerField(automatic: true, proofreading: true)?.0,
-                   CFEqual(live.element, field), live.input.repairablePrefix == prefix,
-                   live.input.matches(before: ctx.input, after: req.afterCursor, cap: self.expectedLimit) {
-                    self.choiceSeed = ChoiceSeed(element: field, window: live.window, page: page,
-                                                 before: ctx.input, after: req.afterCursor, words: [],
-                                                 automatic: true, repairs: fixes)
-                    self.armAlternatives()
-                    return
-                }
-            }
             // Completing a misspelling is never what the user wants — skip the
             // generation while the word being typed looks like a typo (opt-out via
             // Settings ▸ Text Tools). Like Cotypist, only the CURRENT word counts:
