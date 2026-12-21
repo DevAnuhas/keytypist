@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.11.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.11.0</link><pubDate>Mon, 21 Dec 2026 21:15:18 GMT</pubDate><description sparkle:format="markdown">## Smarter word choices
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 2.12.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.12.0</link><pubDate>Mon, 21 Dec 2026 21:47:27 GMT</pubDate><description sparkle:format="markdown">## Review longer writing
+
+- Press **Control + Option + P** to review a document in supported editors.
+- Spot inconsistent spelling, brand capitalization and apostrophes.
+- Select text for **Shorter**, **Clearer** or **Friendlier** rewrites and compare the changes before replacing it.</description><sparkle:version>28</sparkle:version><sparkle:shortVersionString>2.12.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.12.0/KeyTypist-2.12.0-arm64.dmg" length="29851876" type="application/octet-stream" sparkle:edSignature="jN63/JPfcYSpPkY2ZzqKNwoTaQmaxtlTRHzzoXM3nYyjCCmwiNaQjyXPDAB1WkcD60WXe5zbb9A65m7zr/0dBQ=="></enclosure></item><item><title>KeyTypist 2.11.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.11.0</link><pubDate>Mon, 21 Dec 2026 21:15:18 GMT</pubDate><description sparkle:format="markdown">## Smarter word choices
 
 - Select a word for synonyms that fit the sentence.
 - Pick a full word to fix a mistyped start like **recie**.
@@ -67,16 +71,7 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 - Turn on alternatives and synonyms separately in **Text Tools**.
 - Retry text recognition in **Context**.
-- See usage counts and wait times in **Advanced**.</description><sparkle:version>19</sparkle:version><sparkle:shortVersionString>2.6.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.6.0/KeyTypist-2.6.0-arm64.dmg" length="21770609" type="application/octet-stream" sparkle:edSignature="vxO8xOGeCLxJIvJO8tFdP2qz/aMOM9NE3BBnw0z63t3PClmw2BlK0fUZzdtdKZBo9Kbl3CmDUccr0G5x/dzMBw=="></enclosure></item><item><title>KeyTypist 2.5.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.5.0</link><pubDate>Wed, 18 Nov 2026 17:46:22 GMT</pubDate><description>KeyWeave is now KeyTypist. This release renames the app and gives it its own identity and update feed.
-
-- Renamed from KeyWeave: new app name, icons and bundle identifier (dev.anuhas.keytypist). The GitHub repository is now DevAnuhas/keytypist; old links redirect.
-- KeyTypist is a new app to macOS. Install it manually, then grant Accessibility, Input Monitoring and (if you use it) Screen Recording again.
-- Nothing is migrated from KeyWeave. Settings, learned writing, downloaded models and sync data stay in KeyWeave's folders, and KeyTypist starts fresh with its own.
-- KeyWeave 2.4.0 and earlier cannot update to this release in place and keep reading their own frozen update feed. They will not be offered it and are not affected.
-- KeyTypist checks its own signed update feed daily. Installing an update always requires your action; turn scheduled checks off in About.
-
-Requires Apple Silicon and macOS 14 or later. Complete Cotypist Pro/Labs parity is unfinished.
-</description><sparkle:version>18</sparkle:version><sparkle:shortVersionString>2.5.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.5.0/KeyTypist-2.5.0-arm64.dmg" length="21716118" type="application/octet-stream" sparkle:edSignature="JfzNX9AoCkCaNUwPz1sTFbL+Dc8ikG5rAtqk9tZWc9YKjascIaev/ZmPKDOX6YOLY8EscRkYrKgrQn7tYgNrBQ=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: /ym9DTfngktc8MhaubefnPu7NMgo7pjeI5supcl3LiHESfpTzglUUS3sYMKTy8umtZ4F2pJu2+ljXza+poJBBg==
-length: 11558
+- See usage counts and wait times in **Advanced**.</description><sparkle:version>19</sparkle:version><sparkle:shortVersionString>2.6.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.6.0/KeyTypist-2.6.0-arm64.dmg" length="21770609" type="application/octet-stream" sparkle:edSignature="vxO8xOGeCLxJIvJO8tFdP2qz/aMOM9NE3BBnw0z63t3PClmw2BlK0fUZzdtdKZBo9Kbl3CmDUccr0G5x/dzMBw=="></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: sW7ShJD8G2rg+O3GKG9Q3TBYerEQlFTw0jDF8XXf5rm/bpKLKNPO/Mq5gJJ8wJqbS8L3UnKomgBKyher7FWpDQ==
+length: 10900
 -->
