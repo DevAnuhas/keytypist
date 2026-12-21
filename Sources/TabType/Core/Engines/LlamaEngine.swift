@@ -145,7 +145,7 @@ final class LlamaEngine {
         let text = PromptAssembler(template: template, situationHeader: true).assemble(context(for: request))
         let id = models.inference.beginRequest()
         let words = (try? await models.inference.replacements(before: text, selected: word, after: after,
-                                                                count: 4, requestID: id)) ?? []
+                                                                count: 8, requestID: id)) ?? []
         guard AppSettings.shared.privacyRevision == revision else { return [] }
         return words.map(\.text)
     }

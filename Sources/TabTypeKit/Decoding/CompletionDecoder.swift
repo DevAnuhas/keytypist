@@ -96,37 +96,28 @@ public enum CompletionDecoder {
             .prefix(count).map { $0 }
     }
 
-    /// Replacements for a selected word: candidates from the left context and from
-    /// asking the model directly, ranked by P(word + following text | text before) —
-    /// so "the ___ turnaround" prefers "fast" over words that only fit the left side.
+    /// Ask for synonyms in the full sentence. Ordinary next-token candidates
+    /// can fit grammatically while completely changing the writer's meaning.
     public static func replacements(before: String, selected: String, after: String, model: TokenModel,
                                     count: Int = 4, isCancelled: @escaping () -> Bool = { false }) throws -> [WordScore] {
-        // Two candidate pools: words that fit the left context, and words the model
-        // offers when asked directly what the selected word could also be.
         let sentenceStart = before.lastIndex(where: { ".!?\n".contains($0) }).map { before.index(after: $0) }
-        let leftSentence = String(before[(sentenceStart ?? before.startIndex)...].suffix(160))
-            .trimmingCharacters(in: .whitespaces)
-        let rightSentence = after.prefix { !".!?\n".contains($0) }
-        let question = "\(leftSentence)\(selected)\(rightSentence).\nIn this sentence, \"\(selected)\" could also be \""
-        var candidates = try wordsThatFit(after: question, excluding: selected, model: model, count: 7,
-                                          isCancelled: isCancelled)
-        for word in try wordsThatFit(after: before, excluding: selected, model: model, count: 7, isCancelled: isCancelled)
-        where !candidates.contains(where: { $0.text.lowercased() == word.text.lowercased() }) {
-            candidates.append(word)
-        }
+        let left = before[(sentenceStart ?? before.startIndex)...].suffix(160)
+        let right = after.prefix { !".!?\n".contains($0) }
+        let sentence = "\(left)\(selected)\(right)".trimmingCharacters(in: .whitespaces)
+        let question = "\(sentence).\nIn this sentence, a synonym for \"\(selected)\" is \""
+        let candidates = try wordsThatFit(after: question, excluding: selected, model: model, count: 8,
+                                         isCancelled: isCancelled)
         // A few words of what follows are enough to judge the fit.
-        let snippet = String(after.prefix(40)).split(separator: " ", omittingEmptySubsequences: false)
-            .prefix(4).joined(separator: " ")
+        let snippet = String(right.prefix(60)).split(separator: " ", omittingEmptySubsequences: false)
+            .prefix(7).joined(separator: " ")
         guard !snippet.trimmingCharacters(in: .whitespaces).isEmpty else { return Array(candidates.prefix(count)) }
-        let separator = before.last?.isWhitespace == false && !before.isEmpty ? " " : ""
         var scored: [(WordScore, Double)] = []
         for c in candidates {
             if isCancelled() { throw CancellationError() }
-            // Joint P(word + following text | text before), in ONE context for every
-            // candidate — the pools' own probabilities came from different prompts.
-            let fit = try continuationLogProbability(prefix: before, continuation: separator + c.text + snippet,
+            let fit = try continuationLogProbability(prefix: before, continuation: c.text + snippet,
                                                      model: model)
-            scored.append((c, fit))
+            // Balance synonym likelihood with how the rest of this sentence reads.
+            scored.append((c, fit + log(max(Double(c.probability), 1e-9))))
         }
         // Drop options far less likely than the best (>6 nats ≈ 400× less likely):
         // a short list of good replacements beats padding it with junk.

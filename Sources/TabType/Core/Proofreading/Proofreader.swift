@@ -82,18 +82,27 @@ actor Proofreader {
         var results = [Finding]()
         // Reserve spans for corrections before considering optional wording,
         // even when a longer style suggestion starts earlier in the text.
+        let terms = Set(preferences.filter { $0.valid && $0.kind == .term }.flatMap(\.terms))
         let local = WritingRules.findings(in: prose.masked, preferences: preferences)
         for var issue in (local + issues).sorted(by: {
             if ($0.rule == "Personal") != ($1.rule == "Personal") { return $0.rule == "Personal" }
             if $0.kind != $1.kind { return $0.kind == .correction }
             return ($0.location, $0.length, $0.rule) < ($1.location, $1.length, $1.rule)
         }) {
-            guard !prose.overlaps(issue.range) else { continue }
+            // A product roadmap is standard usage. Harper also treats the word
+            // following "need to" as a noun even when we found a phrasal verb.
+            guard !prose.overlaps(issue.range), issue.rule != "RoadMap" else { continue }
+            if issue.rule == "NeedToNoun", local.contains(where: {
+                $0.category == "BoundaryError" && $0.location == NSMaxRange(issue.range) + 1
+            }) { continue }
+            if issue.rule == "MissingTo", let span = Range(issue.range, in: paragraph),
+               paragraph[span.upperBound...].drop(while: \.isWhitespace).first?.isUppercase == true { continue }
             issue.location += offset
             guard !Task.isCancelled, let span = Range(issue.range, in: input.value),
                   input.value[span] == issue.original,
                   !results.contains(where: { NSIntersectionRange($0.range, issue.range).length > 0 }),
                   !issue.original.split(whereSeparator: { !$0.isLetter }).contains(where: { exceptions.contains($0.lowercased()) }),
+                  issue.rule == "Personal" || !terms.contains(issue.original.lowercased()),
                   issue.rule == "Personal" || !issue.original.contains(where: { $0.isNumber }),
                   issue.rule == "Personal" || !issue.original.split(separator: " ").contains(where: { $0.dropFirst().contains(where: { $0.isUppercase }) }),
                   CheckedEdit(input: input, finding: issue) != nil else { continue }
@@ -112,7 +121,7 @@ actor Proofreader {
             let word = String(token)
             let preceding = paragraph[start..<token.startIndex]
             start = token.endIndex
-            guard SpellingPolicy.eligible(word), !exceptions.contains(word),
+            guard SpellingPolicy.eligible(word), !exceptions.contains(word), !terms.contains(word),
                   preceding.last?.isWhitespace != false,
                   token.endIndex == paragraph.endIndex || paragraph[token.endIndex].isWhitespace ||
                   ".,;:!?".contains(paragraph[token.endIndex]) else { continue }

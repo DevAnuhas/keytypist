@@ -16,12 +16,12 @@ final class PickerDiagnostics: ObservableObject {
     }
 
     @Published private(set) var counts: [Event: Int] = [:]
-    @Published private(set) var slots = [0, 0, 0, 0]
+    @Published private(set) var slots = [0, 0, 0]
     @Published private(set) var waits: [Int] = []
 
     func record(_ event: Event) { counts[event, default: 0] += 1 }
     func chose(_ slot: Int) {
-        if (1...4).contains(slot) { slots[slot - 1] += 1 }
+        if (1...slots.count).contains(slot) { slots[slot - 1] += 1 }
     }
     func opened(after seconds: TimeInterval) {
         record(.opened)
@@ -30,7 +30,7 @@ final class PickerDiagnostics: ObservableObject {
 
     var report: String {
         var lines = Event.allCases.map { "\($0.rawValue)  \(counts[$0, default: 0])" }
-        lines.append("Choices 1–4  " + slots.map(String.init).joined(separator: " / "))
+        lines.append("Choices 1 to 3  " + slots.map(String.init).joined(separator: " / "))
         if !waits.isEmpty {
             let sorted = waits.sorted()
             lines.append("Picker wait p50 / p95  \(sorted[sorted.count / 2]) / \(sorted[sorted.count * 95 / 100]) ms")
@@ -39,7 +39,7 @@ final class PickerDiagnostics: ObservableObject {
     }
     func clear() {
         counts = [:]
-        slots = [0, 0, 0, 0]
+        slots = [0, 0, 0]
         waits = []
     }
 }

@@ -28,7 +28,7 @@ struct ChoicePause {
     func allows(at time: TimeInterval, expanded: Bool) -> Bool { !expanded && time >= quietUntil }
 
     static func useful(_ choices: [WordChoice]) -> Bool {
-        let words = choices.map { $0.title.lowercased().trimmingCharacters(in: .punctuationCharacters) }
+        let words = choices.map(\.key)
         return Set(words.filter { $0.count > 1 }).count >= 2
     }
 }

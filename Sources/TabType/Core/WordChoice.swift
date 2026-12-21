@@ -3,6 +3,17 @@ import Foundation
 struct WordChoice: Equatable {
     let title: String
     let insert: String
+    var replacingPrefix: String? = nil
+
+    var key: String { title.lowercased().trimmingCharacters(in: .punctuationCharacters) }
+
+    func prefixEdit(in input: PickerText) -> CheckedEdit? {
+        guard let prefix = replacingPrefix, input.repairablePrefix == prefix else { return nil }
+        let range = NSRange(location: input.range.location - prefix.utf16.count, length: prefix.utf16.count)
+        guard let selection = PickerText(input.value, range: range), selection.selected == prefix,
+              let result = selection.applying(insert) else { return nil }
+        return CheckedEdit(input: input, range: range, replacement: insert, result: result)
+    }
 }
 
 /// AX ranges use UTF-16 offsets. A range in the middle of a grapheme is never
@@ -44,6 +55,20 @@ struct PickerText: Equatable {
 
     var partial: String { String(before.reversed().prefix { $0.isLetter || $0.isNumber }.reversed()) }
 
+    var repairablePrefix: String? {
+        guard selected.isEmpty,
+              after.isEmpty || after.first?.isWhitespace == true ||
+                (after.first.map { ".,!?;:".contains($0) } == true &&
+                    after.dropFirst().first?.isWhitespace != false) else { return nil }
+        let prefix = partial
+        guard (5...14).contains(prefix.count),
+              Engine.partialMayBeTypo(prefix, context: String(before.suffix(1200))) else { return nil }
+        let line = String(before.suffix(1200).reversed().prefix { !$0.isNewline }.reversed())
+        guard !Prose(line).overlaps(NSRange(location: line.utf16.count - prefix.utf16.count,
+                                            length: prefix.utf16.count)) else { return nil }
+        return prefix
+    }
+
     func continuation(_ raw: String, space: Bool, punctuation: Bool) -> WordChoice? {
         guard selected.isEmpty, !raw.isEmpty, raw.first?.isNewline == false,
               after.first.map({ !$0.isLetter && !$0.isNumber }) ?? true else { return nil }
@@ -74,7 +99,15 @@ struct PickerText: Equatable {
     func canReplace(automatic: Bool) -> Bool {
         guard !selected.contains(where: \.isNewline), !core.isEmpty else { return false }
         let count = core.split(whereSeparator: \.isWhitespace).count
-        return automatic ? count == 1 && (2...40).contains(core.count) : count <= 3 && core.count <= 120
+        guard automatic else { return count <= 3 && core.count <= 120 }
+        guard count == 1, (2...40).contains(core.count), core.allSatisfy(\.isLetter),
+              !core.dropFirst().contains(where: \.isUppercase) else { return false }
+        let (word, left, right) = replacementContext
+        let adjacent: (Character) -> Bool = { $0.isLetter || $0.isNumber || "_-".contains($0) }
+        guard left.last.map(adjacent) != true, right.first.map(adjacent) != true else { return false }
+        let head = String(left.suffix(300))
+        let context = head + word + right.prefix(300)
+        return !Prose(context).overlaps(NSRange(location: head.utf16.count, length: word.utf16.count))
     }
 
     var replacementContext: (word: String, left: String, right: String) {

@@ -87,6 +87,20 @@ final class SpellChecker: @unchecked Sendable {
         return await dictCompletion(prefix: prefix, lang: "en")
     }
 
+    @MainActor func repairedCompletions(for prefix: String, language: String) async -> [String] {
+        guard language == "en", (5...14).contains(prefix.count) else { return [] }
+        let matches: [String] = await withCheckedContinuation { cont in
+            queue.async { [weak self] in
+                cont.resume(returning: self?.ensureLoaded(language)?.repairedCompletions(prefix) ?? [])
+            }
+        }
+        guard !matches.isEmpty, !Task.isCancelled else { return [] }
+        switch NativeSpelling.check(prefix, language: language) {
+        case .recognized, .unavailable: return []
+        case .noCorrection, .proposed: return matches
+        }
+    }
+
     private func dictCompletion(prefix: String, lang: String) async -> String? {
         await withCheckedContinuation { cont in
             queue.async { [weak self] in
