@@ -57,6 +57,15 @@ final class AutocorrectTests: XCTestCase {
         XCTAssertFalse(SpellingPolicy.protected("recie", exceptions: ["recieve"], rejected: [], partial: false))
     }
 
+    func testFieldDecidesTheWordAfterAClickOrAnApprovedEdit() {
+        XCTAssertEqual(SpellingPolicy.typedToken(before: "Send teh ", keystrokes: "I agree.teh "), "teh")
+        XCTAssertEqual(SpellingPolicy.typedToken(before: "Send teh\u{a0}", keystrokes: "helloteh "), "teh")
+        XCTAssertNil(SpellingPolicy.typedToken(before: "foo.teh ", keystrokes: "teh "))
+        XCTAssertNil(SpellingPolicy.typedToken(before: "Send teh ", keystrokes: "Send teh x "), "The field is behind")
+        XCTAssertNil(SpellingPolicy.typedToken(before: "Send teh", keystrokes: "teh "))
+        XCTAssertNil(SpellingPolicy.typedToken(before: "Send teh ", keystrokes: ""))
+    }
+
     func testReplacementAndUndoRequireExactInputAndCaret() throws {
         let original = try XCTUnwrap(PickerText("👋 teh ", range: NSRange(location: 7, length: 0)))
         let edit = try XCTUnwrap(SpellingEdit(input: original, word: "teh", fix: "the"))

@@ -39,6 +39,7 @@ struct RewriteSource {
             guard (1...5).contains(pieces.count), pieces.allSatisfy({ part in
                 let sentence = (input.selected as NSString).substring(with: part)
                 return part.length <= RewriteStyle.sentenceLimit && !sentence.contains(where: \.isNewline) &&
+                    !MixedText(sentence).mixed &&
                     PickerText(sentence, range: NSRange(location: 0, length: 0)).flatMap(Proofreader.paragraph) != nil
             }) else { return nil }
             text = input.selected
@@ -58,7 +59,9 @@ struct RewriteSource {
         guard combined.length <= Self.limit, !Prose(paragraph, technical: technical).overlaps(combined),
               spans.allSatisfy({ $0.length <= RewriteStyle.sentenceLimit }) else { return nil }
         text = (paragraph as NSString).substring(with: combined)
-        guard text.contains(where: \.isLetter), text.split(whereSeparator: \.isWhitespace).count >= 2 else { return nil }
+        // The local model can translate or drop words it doesn't expect.
+        guard text.contains(where: \.isLetter), text.split(whereSeparator: \.isWhitespace).count >= 2,
+              !MixedText(text).mixed else { return nil }
         range = NSRange(location: offset + combined.location, length: combined.length)
         parts = spans.map { NSRange(location: $0.location - first.location, length: $0.length) }
         self.wholeParagraph = wholeParagraph

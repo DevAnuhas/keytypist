@@ -158,6 +158,7 @@ final class SpellChecker: @unchecked Sendable {
         guard !loading.contains(lang) else { return nil }
         loading.insert(lang)
         loadQueue.async { [weak self] in
+            EnglishWords.prepare()
             let sym = Self.build(lang)
             self?.queue.async {
                 self?.loading.remove(lang)

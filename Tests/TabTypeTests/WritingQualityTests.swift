@@ -17,6 +17,29 @@ final class WritingQualityTests: XCTestCase {
         XCTAssertNil(RewriteSource(input, at: 5))
     }
 
+    func testOrdinarySentencesStayQuiet() async throws {
+        for sentence in ["I will get back to you tonight.", "They will show you photos of the house.",
+                         "We bought some chillies and onions.", "We sat in the back seat.",
+                         "I have had this bicycle since my school days.", "Does anyone want to come over?",
+                         "Did somebody want the last slice?", "btw I'm gonna be late", "idk, lmk asap"] {
+            let issues = await Proofreader.shared.check(try field(sentence), exceptions: [])
+            XCTAssertTrue(issues.isEmpty, "\(sentence) \(issues)")
+        }
+        let input = try field("Wait there untill I call.")
+        let issues = await Proofreader.shared.check(input, exceptions: [])
+        XCTAssertEqual(issues.map(\.replacement), ["until"])
+    }
+
+    func testCasualWordsAreSpelledOutOnlyForWork() async throws {
+        let work = await Proofreader.shared.check(try field("btw the report is ready"), exceptions: [], goal: .professional)
+        XCTAssertEqual(work.map(\.replacement), ["by the way"])
+        for (sentence, expected) in [("Everyone want to come.", "wants"), ("We are gonna to leave.", "going to"),
+                                     ("I would like a other slice.", "another"), ("I have a lots of work.", "a lot")] {
+            let issues = await Proofreader.shared.check(try field(sentence), exceptions: [])
+            XCTAssertEqual(issues.map(\.replacement), [expected], sentence)
+        }
+    }
+
     func testContextAndToneAreReviewOnly() async throws {
         for (sentence, expected) in [("Their are two teams.", "There"), ("Your going to love it.", "You're"),
                                      ("This will effect your mood.", "affect"), ("Send it now!", "Please send"),

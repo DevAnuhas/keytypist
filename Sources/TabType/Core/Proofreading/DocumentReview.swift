@@ -116,8 +116,10 @@ struct DocumentReview {
 
     private static func observations(in text: String, protected: Set<String>, goal: WritingGoal?) -> [Observation] {
         let prose = Prose(text, technical: goal == .technical)
+        let languages = MixedText(prose.masked)
         return token.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).compactMap { match in
-            guard !prose.overlaps(match.range), let span = Range(match.range, in: text) else { return nil }
+            guard !prose.overlaps(match.range), let span = Range(match.range, in: text),
+                  !languages.mixed || languages.kind(of: match.range).map({ $0 != .uncertain }) == true else { return nil }
             let original = String(text[span])
             let lower = original.lowercased()
             guard !protected.contains(lower) else { return nil }

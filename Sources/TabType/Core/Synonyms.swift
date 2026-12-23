@@ -72,10 +72,24 @@ enum Synonyms {
 
     static func filtered(_ candidates: [String], in input: PickerText) -> [WordChoice] {
         let (word, left, right) = input.replacementContext
-        let start = String(left.suffix(160))
-        let end = String(right.prefix(160))
-        let english = word.allSatisfy { $0.isASCII && $0.isLetter } &&
-            NLLanguageRecognizer.dominantLanguage(for: start + word + end) == .english
+        var start = String(left.suffix(160))
+        var end = String(right.prefix(160))
+        let languages = MixedText(start + word + end)
+        var english = word.allSatisfy { $0.isASCII && $0.isLetter }
+        if languages.mixed {
+            // Judge tense and number inside the English part of the sentence.
+            let place = NSRange(location: start.utf16.count, length: word.utf16.count)
+            if let part = languages.passages.first(where: { NSIntersectionRange($0.range, place).length == place.length }),
+               part.kind != .uncertain, let span = Range(part.range, in: start + word + end) {
+                let line = start + word + end
+                let middle = Range(place, in: line)!
+                end = String(line[middle.upperBound..<span.upperBound])
+                start = String(line[span.lowerBound..<middle.lowerBound])
+            } else { english = false }
+        } else {
+            english = english && NLLanguageRecognizer.dominantLanguage(for: start + word + end) == .english
+        }
+        let otherScript = MixedText.hasOtherScript(word)
         let tagger = NLTagger(tagSchemes: [.lemma, .lexicalClass])
         func analyze(_ token: String) -> (Form?, String) {
             let key = token.lowercased()
@@ -97,7 +111,8 @@ enum Synonyms {
         var result = [WordChoice]()
         for raw in candidates {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            guard !trimmed.isEmpty, trimmed.allSatisfy({ $0.isLetter || "-’'".contains($0) }) else { continue }
+            guard !trimmed.isEmpty, trimmed.allSatisfy({ $0.isLetter || "-’'".contains($0) }),
+                  !languages.mixed || MixedText.hasOtherScript(trimmed) == otherScript else { continue }
             let (other, root) = analyze(trimmed)
             guard form == nil || other == form, seen.insert(root).inserted,
                   let choice = input.replacement(english ? trimmed.lowercased() : trimmed) else { continue }

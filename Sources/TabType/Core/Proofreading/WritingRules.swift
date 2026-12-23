@@ -50,7 +50,7 @@ enum WritingRules {
         let message: String
 
         init(_ pattern: String, _ replacement: String, _ label: String, _ message: String) {
-            expression = try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+            expression = try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .anchorsMatchLines])
             self.replacement = replacement
             self.label = label
             self.message = message
@@ -65,9 +65,9 @@ enum WritingRules {
                 "sign up", "BoundaryError", "Use two words for the action of registering."),
         Pattern(#"(?:^|[.!?]\s+|\b(?:please|to|can|could|should|must|will|you|we|they) )(setup)(?= (?:a|an|the|my|our|your|their|this|that|new|two|some|each)\b|\s+[A-Za-z]+ (?:today|now|before|again|with|for)\b)"#,
                 "set up", "BoundaryError", "Use the verb “set up” for preparing something."),
-        Pattern(#"\b(loginto)(?= (?:my|your|the|our|their|this|an?)\b)"#,
+        Pattern(#"\b(loginto)(?= [a-z])"#,
                 "log in to", "BoundaryError", "Separate the sign-in action from its destination."),
-        Pattern(#"\b(letme)(?= (?:know|see|check|try|help|show|explain)\b)"#,
+        Pattern(#"\b(letme)(?= [a-z])"#,
                 "let me", "BoundaryError", "Separate the verb from the pronoun."),
         Pattern(#"\b(donot)(?= [a-z])"#, "do not", "BoundaryError", "Separate the verb from “not”."),
         Pattern(#"\b(?:my|your|the|a|our|their|new|old|reset) (?:\w+ )?(pass word)\b"#,
@@ -78,6 +78,8 @@ enum WritingRules {
                 "deadline", "BoundaryError", "Use one word for a time limit."),
         Pattern(#"\b(?:my|your|the|a|our|their|this|new) (?:\w+ )?(web site)\b"#,
                 "website", "BoundaryError", "Use one word for a site on the web."),
+        Pattern(#"\b(an? other)(?= [a-z])"#, "another", "BoundaryError", "Write “another” as one word."),
+        Pattern(#"\b(a lots)(?= of\b)"#, "a lot", "Agreement", "Use “a lot of” or “lots of”."),
         Pattern(#"\b(your)(?= (?:going to|doing well|absolutely right|about to|supposed to|invited to)\b)"#,
                 "you're", "WordChoice", "Use the contraction for “you are” here."),
         Pattern(#"\b(you['’]re)(?= (?:account|address|feedback|order|report|password|team|name)\b)"#,
@@ -111,7 +113,48 @@ enum WritingRules {
                 "Invite a reply with a shorter, direct request.")
     ]
 
-    static func findings(in text: String, preferences: [WritingRule], goal: WritingGoal? = nil) -> [Finding] {
+    private static let objectYou = try! NSRegularExpression(
+        pattern: #"(?i)\b(?:show|send|sent|give|gave|bring|brought|buy|bought|get|got|offer|tell|told|email|text|cost|owe|lend|teach|with|for|to|of)(?:s|ed|ing)?\s+you\s+$"#)
+    private static let time = try! NSRegularExpression(
+        pattern: #"(?i)^\s+(?:tonight|today|tomorrow|yesterday|soon|later|now|again|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b"#)
+
+    private static let question = try! NSRegularExpression(
+        pattern: #"(?i)\b(?:do|does|did|will|would|can|could|should|might|may|must|let|make|makes|made|help|helps)(?:n['’]t)?\s+(?:not\s+)?\w+\s+$"#)
+    /// People write "btw" and "gonna" on purpose. Spell them out only for work.
+    private static let casual: Set<String> = [
+        "AsFarAsICanTell", "AsFarAsIKnow", "AsIUnderstandIt", "BeRightBack", "ByTheWay", "ExplainLikeImFive",
+        "ForWhatItsWorth", "ForYourInformation", "IDontKnow", "IfIRecallCorrectly", "IfIUnderstandCorrectly",
+        "IfYouKnowYouKnow", "InCaseYouMissedIt", "InMyHumbleOpinion", "InMyOpinion", "InRealLife", "LetMeKnow",
+        "NeverMind", "OhMyGod", "OnTheOtherHand", "OutOfTheBox", "PleaseTakeALook", "Really", "TalkToYouLater",
+        "ToBeFair", "ToBeHonest", "Gonna", "Gotta", "Wanna", "AsSoonAsPossible"
+    ]
+
+    /// Harper findings that are wrong in ordinary sentences.
+    static func misread(_ issue: Finding, in text: String, goal: WritingGoal? = nil) -> Bool {
+        let source = text as NSString
+        // "gonna to" is still a mistake.
+        if casual.contains(issue.rule), !issue.original.contains(" ") { return goal != .professional }
+        switch issue.rule {
+        case "NominalWants":   // "does anyone want"
+            let before = source.substring(to: issue.location)
+            return issue.original.lowercased() == "want" &&
+                question.firstMatch(in: before, range: NSRange(location: 0, length: before.utf16.count)) != nil
+        // "una" becomes "dea", and "school days" becomes "schooldays".
+        case "RoadMap", "WrongNegative", "CompoundNouns": return true
+        case "AnA": return source.substring(from: NSMaxRange(issue.range)).lowercased().hasPrefix(" other ")   // "another"
+        case "MassNouns": return issue.original.lowercased().hasPrefix("chil")   // chillies are countable
+        case "PossessiveYour":   // "get back to you tonight"
+            let after = source.substring(from: NSMaxRange(issue.range))
+            return time.firstMatch(in: after, range: NSRange(location: 0, length: after.utf16.count)) != nil
+        case "PronounVerbAgreement":   // "they will show you photos"
+            let before = source.substring(to: issue.location)
+            return objectYou.firstMatch(in: before, range: NSRange(location: 0, length: before.utf16.count)) != nil
+        default: return false
+        }
+    }
+
+    /// The writer chose these words, so match them beside any language.
+    static func personal(in text: String, _ preferences: [WritingRule]) -> [Finding] {
         let full = NSRange(location: 0, length: text.utf16.count)
         var result = [Finding]()
         for rule in preferences.prefix(100) where rule.valid {
@@ -126,6 +169,12 @@ enum WritingRules {
                                       message: "You chose this wording in your personal dictionary."))
             }
         }
+        return result
+    }
+
+    static func findings(in text: String, goal: WritingGoal? = nil) -> [Finding] {
+        let full = NSRange(location: 0, length: text.utf16.count)
+        var result = [Finding]()
         let active = goal == .professional ? patterns + professional : patterns
         for rule in active {
             for hit in rule.expression.matches(in: text, range: full) {

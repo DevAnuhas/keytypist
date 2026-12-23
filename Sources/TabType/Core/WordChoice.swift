@@ -65,7 +65,8 @@ struct PickerText: Equatable {
               Engine.partialMayBeTypo(prefix, context: String(before.suffix(1200))) else { return nil }
         let line = String(before.suffix(1200).reversed().prefix { !$0.isNewline }.reversed())
         guard !Prose(line).overlaps(NSRange(location: line.utf16.count - prefix.utf16.count,
-                                            length: prefix.utf16.count)) else { return nil }
+                                            length: prefix.utf16.count)),
+              !MixedText.protects(prefix, before: line, partial: true) else { return nil }
         return prefix
     }
 

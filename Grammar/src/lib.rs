@@ -1,5 +1,5 @@
 use harper_core::{
-    Dialect, Document,
+    Dialect, Document, IrregularVerbs,
     linting::{LintGroup, LintKind, Suggestion},
     parsers::PlainEnglish,
     spell::FstDictionary,
@@ -10,6 +10,25 @@ use std::{
     panic::catch_unwind,
     ptr,
 };
+
+/// "has falled" needs a participle and "she falled" needs the simple past.
+fn needs_participle(before: &[char]) -> bool {
+    let before: String = before.iter().collect();
+    let mut pronouns = 0;
+    for word in before.to_lowercase().split_whitespace().rev().take(4) {
+        match word {
+            "have" | "has" | "had" | "having" | "haven't" | "hasn't" | "hadn't" | "is" | "are"
+            | "was" | "were" | "be" | "been" | "being" | "isn't" | "aren't" | "wasn't"
+            | "weren't" => return true,
+            _ if word.ends_with("'ve") || word.ends_with("’ve") => return true,
+            "i" | "you" | "we" | "they" | "he" | "she" | "it" if pronouns == 0 => pronouns = 1,
+            "not" | "never" | "ever" | "just" | "already" | "also" | "always" | "even"
+            | "almost" => {}
+            _ => return false,
+        }
+    }
+    false
+}
 
 fn check(text: &str) -> Vec<Value> {
     // A new group confines Harper's sentence caches to this request.
@@ -95,10 +114,19 @@ fn check(text: &str) -> Vec<Value> {
                     continue;
                 }
                 choices.push(value);
-                if choices.len() == 3 {
-                    break;
-                }
             }
+            // Harper returns these in a random order.
+            if rule == "RegularIrregulars" {
+                let verbs = IrregularVerbs::curated();
+                let participle = needs_participle(&chars[..start]);
+                choices.sort_by_key(|v| {
+                    let past = verbs
+                        .get_past_participle_for_preterite(&v.to_lowercase())
+                        .is_some_and(|p| p != v.to_lowercase());
+                    (past == participle, v.clone())
+                });
+            }
+            choices.truncate(3);
             let Some((replacement, alternatives)) = choices.split_first() else {
                 continue;
             };
@@ -183,5 +211,18 @@ mod tests {
         assert!(check("I use KeyTypist, Raycast and Supabase.").is_empty());
         assert!(check("I had had enough.").is_empty());
         assert!(check("Please use raycast for this task.").is_empty());
+    }
+
+    #[test]
+    fn irregular_verbs_follow_the_sentence() {
+        for (text, fix) in [
+            ("She falled asleep.", "fell"),
+            ("He has falled asleep.", "fallen"),
+            ("Have you ever falled asleep?", "fallen"),
+        ] {
+            let edits = check(text);
+            let edit = edits.iter().find(|e| e["original"] == "falled").unwrap();
+            assert_eq!(edit["replacement"], fix, "{text}");
+        }
     }
 }
