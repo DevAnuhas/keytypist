@@ -17,18 +17,43 @@ struct PickerTarget: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.sameDestination(as: rhs) && lhs.input == rhs.input
     }
+}
 
-    /// The number row is used by input methods to select composed characters.
-    @MainActor static func acceptsNumbers(_ element: AXUIElement) -> Bool {
-        var marked: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, "AXMarkedTextRange" as CFString, &marked) == .success,
-           let marked, CFGetTypeID(marked) == AXValueGetTypeID() {
-            var range = CFRange()
-            if AXValueGetValue(marked as! AXValue, .cfRange, &range), range.length > 0 { return false }
-        }
+/// Text an input method hasn't committed yet belongs to the input method. Never
+/// edit around it or take the keys it uses.
+enum InputComposition {
+    private static let attribute = "AXTextInputMarkedRange"
+
+    /// The uncommitted range. WebKit has no value here between words.
+    static func marked(in element: AXUIElement) -> NSRange? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
+        return NSRange(location: range.location, length: max(0, range.length))
+    }
+
+    /// Chromium doesn't offer the attribute, so nothing there can confirm that
+    /// a word is finished.
+    private static func reports(_ element: AXUIElement) -> Bool {
+        var names: CFArray?
+        return AXUIElementCopyAttributeNames(element, &names) == .success &&
+            (names as? [String])?.contains(attribute) == true
+    }
+
+    @MainActor static var usesInputMethod: Bool {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let type = TISGetInputSourceProperty(source, kTISPropertyInputSourceType) else { return false }
-        return CFEqual(Unmanaged<CFString>.fromOpaque(type).takeUnretainedValue(), kTISTypeKeyboardLayout)
+              let type = TISGetInputSourceProperty(source, kTISPropertyInputSourceType) else { return true }
+        return !CFEqual(Unmanaged<CFString>.fromOpaque(type).takeUnretainedValue(), kTISTypeKeyboardLayout)
+    }
+
+    /// Input methods choose words with the number row and Return, so the word
+    /// picker stays closed. Review can open between words when the editor
+    /// confirms that nothing is being composed.
+    @MainActor static func allows(_ element: AXUIElement, review: Bool) -> Bool {
+        guard marked(in: element)?.length ?? 0 == 0 else { return false }
+        return !usesInputMethod || (review && reports(element))
     }
 }
 

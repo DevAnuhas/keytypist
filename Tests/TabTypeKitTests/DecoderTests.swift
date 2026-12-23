@@ -53,6 +53,22 @@ final class CompletionDecoderTests: XCTestCase {
         FakeModel(pieces: pieces, rules: rules)
     }
 
+    func testTokenLimitNeverSplitsALetterOrAWord() throws {
+        let endless = FakeModel(pieces: ["<eos>", " к", "к"], rules: ["к": ["к": 6], "да": [" к": 6]])
+        XCTAssertNil(try CompletionDecoder.complete("да ", model: endless))
+        let finished = FakeModel(pieces: ["<eos>", " при", "вет"], rules: ["да": [" при": 6], "при": ["вет": 6]])
+        XCTAssertEqual(try CompletionDecoder.complete("да ", model: finished)?.text, "привет")
+        // Chinese has no spaces, so every phrase reaches the limit.
+        let chinese = FakeModel(pieces: ["<eos>", "好", "的"], rules: ["你": ["好": 6], "好": ["的": 6], "的": ["好": 6]])
+        XCTAssertEqual(try CompletionDecoder.complete("你", model: chinese)?.text.isEmpty, false)
+
+        let cut = Array("好的".utf8).dropLast()
+        XCTAssertEqual(WholeText.from(cut, cutShort: true), "好")
+        XCTAssertNil(WholeText.from(cut, cutShort: false))
+        XCTAssertNil(WholeText.from(Array("нов".utf8)[...], cutShort: true))
+        XCTAssertEqual(WholeText.from(Array("new".utf8)[...], cutShort: true), "new")
+    }
+
     func testBoundaryCompletesNextWordWithoutLeadingSpace() throws {
         let m = model(["Hi": [" there": 4, " the": 1]])
         let r = try XCTUnwrap(CompletionDecoder.complete("Hi ", model: m))

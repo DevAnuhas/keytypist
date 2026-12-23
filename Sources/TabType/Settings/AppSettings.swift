@@ -103,7 +103,42 @@ final class AppSettings: ObservableObject {
     }
 
     func forget(_ word: String) { rejections.removeValue(forKey: word) }
-    func clearRejections() { rejections.removeAll() }
+
+    // Device only, like the rejections above. Off until the writer opts in.
+    @Published var learnCorrections = false {
+        didSet {
+            defaults.set(learnCorrections, forKey: Keys.learnCorrections)
+            if !learnCorrections { corrections = [:] }
+            privacyRevision = UUID()
+        }
+    }
+    @Published private(set) var corrections: [String: LearnedCorrection] = [:] {
+        didSet { defaults.set(try? JSONEncoder().encode(corrections), forKey: Keys.corrections) }
+    }
+    var preferredCorrections: [String: String] {
+        corrections.filter { $0.value.preferred }.mapValues(\.replacement)
+    }
+
+    func approved(_ correction: LearnedCorrection) {
+        let word = correction.original
+        guard learnCorrections, !spellingExceptions.contains(word),
+              corrections.count < LearnedCorrection.limit || corrections[word] != nil else { return }
+        // The latest choice wins, so a new replacement starts over.
+        let earlier = corrections[word].flatMap { $0.replacement == correction.replacement ? $0 : nil }
+        corrections[word] = earlier?.approvedAgain() ?? correction
+        if rejections[word] != nil { forget(word) }
+    }
+
+    /// An undo, an ignore or Forget. Work already in flight must not use it.
+    func reversed(_ word: String) {
+        guard corrections.removeValue(forKey: word.lowercased()) != nil else { return }
+        privacyRevision = UUID()
+    }
+
+    func clearLearned() {
+        rejections = [:]
+        corrections = [:]
+    }
 
     @Published var spellingExceptions: Set<String> {
         didSet { defaults.set(spellingExceptions.sorted(), forKey: Keys.spellingExceptions) }
@@ -333,6 +368,11 @@ final class AppSettings: ObservableObject {
         autocorrectEnabled = defaults.object(forKey: Keys.autocorrectEnabled) as? Bool ?? true
         learnRejections = defaults.bool(forKey: Keys.learnRejections)
         if defaults.bool(forKey: Keys.learnRejections) { rejections = defaults.dictionary(forKey: Keys.rejections) as? [String: Int] ?? [:] }
+        learnCorrections = defaults.bool(forKey: Keys.learnCorrections)
+        if defaults.bool(forKey: Keys.learnCorrections), let data = defaults.data(forKey: Keys.corrections),
+           let saved = try? JSONDecoder().decode([String: LearnedCorrection].self, from: data) {
+            corrections = saved.filter { $0.key == $0.value.original && $0.value.valid }
+        }
         if let data = defaults.data(forKey: Keys.writingRules),
            let rules = try? JSONDecoder().decode([WritingRule].self, from: data) {
             writingRules = Array(rules.filter { $0.valid }.prefix(100))
@@ -435,6 +475,8 @@ final class AppSettings: ObservableObject {
         static let writingRules = "writingRules"
         static let learnRejections = "learnRejections"
         static let rejections = "spellingRejections"
+        static let learnCorrections = "learnCorrections"
+        static let corrections = "learnedCorrections"
         static let spellingExceptions = "spellingExceptions"
         static let autocorrectEnabled = "autocorrectEnabled"
         static let skipOnTypo = "skipOnTypo"

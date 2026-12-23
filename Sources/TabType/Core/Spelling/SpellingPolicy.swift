@@ -35,6 +35,14 @@ enum SpellingPolicy {
         return eligible(word) ? word : nil
     }
 
+    /// The word just finished in the field. The keystrokes confirm that the field
+    /// has caught up. They can also begin with text from before a click or an
+    /// approved edit, so they never decide where the word starts.
+    static func typedToken(before: String, keystrokes: String) -> String? {
+        guard let word = token(before: before), keystrokes.hasSuffix(word + " ") else { return nil }
+        return word
+    }
+
     static func word(before: String) -> String? {
         guard let word = token(before: before) else { return nil }
         let earlier = before.dropLast(word.count + 1)
@@ -51,13 +59,42 @@ enum SpellingPolicy {
 
     // Short tokens and arbitrary substitutions are especially ambiguous. Only
     // allow specific common slips, or obvious mechanical errors in longer words.
+    // macOS must propose the same word before anything is changed.
     static let commonSlips = [
         "teh": "the", "adn": "and", "hte": "the", "tihs": "this", "taht": "that",
         "wiht": "with", "thsi": "this", "woudl": "would", "coudl": "could", "shoudl": "should",
         "recieve": "receive", "recieved": "received", "definately": "definitely",
         "definitly": "definitely", "seperate": "separate", "occured": "occurred",
         "neccessary": "necessary", "becuase": "because", "tommorow": "tomorrow",
-        "tommorrow": "tomorrow", "untill": "until"
+        "tommorrow": "tomorrow", "untill": "until",
+        "accomodate": "accommodate", "accomodation": "accommodation", "acheive": "achieve",
+        "apparantly": "apparently", "appearence": "appearance", "arguement": "argument",
+        "basicly": "basically", "beautifull": "beautiful", "begining": "beginning",
+        "beleive": "believe", "buisness": "business", "calender": "calendar",
+        "comming": "coming", "commitee": "committee", "completly": "completely",
+        "concious": "conscious", "diffrent": "different", "dissapointed": "disappointed",
+        "embarass": "embarrass", "embarassed": "embarrassed", "embarassing": "embarrassing",
+        "enviroment": "environment", "excelent": "excellent", "existance": "existence",
+        "experiance": "experience", "familar": "familiar", "finaly": "finally",
+        "foriegn": "foreign", "fourty": "forty", "freind": "friend",
+        "freinds": "friends", "garantee": "guarantee", "goverment": "government",
+        "grammer": "grammar", "happend": "happened", "immediatly": "immediately",
+        "independant": "independent", "intrested": "interested", "intresting": "interesting",
+        "knowlege": "knowledge", "lenght": "length", "liason": "liaison",
+        "libary": "library", "maintainance": "maintenance", "noticable": "noticeable",
+        "occassion": "occasion", "occurence": "occurrence", "occuring": "occurring",
+        "percieve": "perceive", "posession": "possession", "prefered": "preferred",
+        "priviledge": "privilege", "probaly": "probably", "pronounciation": "pronunciation",
+        "questionaire": "questionnaire", "realy": "really", "reccomend": "recommend",
+        "recomend": "recommend", "recomendation": "recommendation", "refered": "referred",
+        "rember": "remember", "responsability": "responsibility", "restaraunt": "restaurant",
+        "resturant": "restaurant", "sentance": "sentence", "similiar": "similar",
+        "speach": "speech", "strenght": "strength", "succesful": "successful",
+        "successfull": "successful", "sucessful": "successful", "suprise": "surprise",
+        "suprised": "surprised", "thier": "their", "tomorow": "tomorrow",
+        "tounge": "tongue", "transfered": "transferred", "truely": "truly",
+        "unfortunatly": "unfortunately", "usualy": "usually", "vegitable": "vegetable",
+        "wierd": "weird", "writting": "writing"
     ]
 
     /// A known slip beats a mechanically similar but unrelated word.

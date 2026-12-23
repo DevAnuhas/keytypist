@@ -93,6 +93,8 @@ struct TextToolsPane: View {
                      ? "Press \(settings.proofreadKey.displayString) to review a document or rewrite selected text. Match document follows the first regional spelling. Tab applies, Shift + Tab moves on, and Esc closes."
                      : "Click an underline to review this paragraph on your Mac, or set a shortcut in Shortcuts.")
                     .font(.caption).foregroundStyle(.secondary)
+                Text("When you mix English with another language, KeyTypist checks the English and leaves the rest alone.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Autocorrect") {
                 Toggle("Fix typos automatically", isOn: $settings.autocorrectEnabled)
@@ -127,6 +129,7 @@ struct TextToolsPane: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             DictionarySection()
+            LearningSection()
             Section("Macros") {
                 Toggle("Inline macros", isOn: $settings.macrosEnabled)
                 Text("Type `/` then a command and press Tab:")

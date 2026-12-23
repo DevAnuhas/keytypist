@@ -92,7 +92,8 @@ import TabTypeKit
             let item = findings.indices.contains(index) ? findings[index] : nil
             guard let rect = item.flatMap(bounds) ?? caret ?? frame else { return }
             if let source, mode == .styles || mode.style != nil {
-                present(RewriteCard(source: source, mode: mode, back: item.map { _ in index },
+                let mixed = Proofreader.paragraph(input).map { MixedText($0.text).mixed } ?? false
+                present(RewriteCard(source: source, mode: mode, back: item.map { _ in index }, mixed: mixed,
                                     modelReady: modelReady, canSwitch: canSwitch, action: action), by: rect)
             } else if item != nil {
                 let card = ReviewCard(items: findings, index: index, mode: mode, canRewrite: source != nil,
@@ -121,9 +122,14 @@ import TabTypeKit
                 } else if technical && TechnicalText.protected(input) {
                     message = "Technical writing protects commands and identifiers. Select the surrounding prose to rewrite it."
                 } else if !input.selected.isEmpty {
-                    message = Prose(input.selected).ranges.isEmpty ?
+                    message = MixedText(input.selected).mixed ? "Rewrites work on English only. Select an English sentence." :
+                        Prose(input.selected).ranges.isEmpty ?
                         "Select up to five short English sentences (600 characters)." :
                         "Select text without links or code to protect them from changes."
+                } else if Proofreader.paragraph(input).map({ MixedText($0.text).mixed }) == true {
+                    message = "No suggestions. KeyTypist only checks the English here."
+                } else if MixedText.hasOtherScript(input.value) {
+                    message = "KeyTypist checks English only."
                 } else { message = "No suggestions for this paragraph" }
                 present(Text(message).font(.callout).frame(maxWidth: 264).fixedSize(horizontal: false, vertical: true).padding(10)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10)), by: rect)

@@ -71,7 +71,8 @@ extension CheckedEdit {
               let span = Range(range, in: input.value), input.value[span] == finding.original,
               caret <= range.location || caret >= NSMaxRange(range),
               !replacement.isEmpty, replacement.utf16.count <= (finding.rule == "Personal" ? 40 : 20),
-              !replacement.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+              // Joiners inside words count as control characters.
+              !replacement.unicodeScalars.contains(where: { $0 != "\u{200C}" && $0 != "\u{200D}" && CharacterSet.controlCharacters.contains($0) })
         else { return nil }
         let value = input.value.replacingCharacters(in: span, with: replacement)
         let position = caret <= range.location ? caret : caret + replacement.utf16.count - range.length

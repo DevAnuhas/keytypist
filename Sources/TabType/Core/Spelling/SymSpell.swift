@@ -67,7 +67,7 @@ final class SymSpell {
                 variant.swapAt(index, index - 1)
             } else { continue }
             for word in completions(String(variant)) where word.count <= variant.count + 7 &&
-                words[word]! >= 100_000 && word.allSatisfy(\.isLetter) {
+                words[word]! >= 400_000 && word.allSatisfy(\.isLetter) {
                 hits.insert(word)
             }
         }

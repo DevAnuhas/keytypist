@@ -250,6 +250,7 @@ struct RewriteCard: View {
     let source: RewriteSource
     let mode: ReviewPanel.Mode
     let back: Int?
+    var mixed = false
     let modelReady: Bool
     var canSwitch = false
     let action: (ReviewPanel.Action) -> Void
@@ -275,7 +276,7 @@ struct RewriteCard: View {
                 IconButton(symbol: "xmark", title: "Close", hint: "Close  Esc") { action(.close) }
             }
             if back == nil && !source.selection && mode == .styles {
-                Label("No issues found in this paragraph", systemImage: "checkmark.circle")
+                Label(mixed ? "No issues found in the English" : "No issues found in this paragraph", systemImage: "checkmark.circle")
                     .font(.callout).foregroundStyle(.secondary)
             }
             if case .preview(_, let result) = mode {
