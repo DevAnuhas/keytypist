@@ -77,7 +77,9 @@ struct TextToolsPane: View {
                 WritingGoalPicker(selection: $settings.writingGoals.fallback)
             }
             Section("English proofreading") {
-                Toggle("Underline issues after a pause", isOn: $settings.proofreadAfterPause)
+                Toggle("Review after a typing pause", isOn: $settings.proofreadAfterPause)
+                Text("Preview the sentence with corrections and wording changes. Press Tab to apply them together or Esc to dismiss.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
                     Label("Corrections", systemImage: Finding.Kind.correction.icon)
                         .foregroundStyle(Finding.Kind.correction.ink(colorScheme))

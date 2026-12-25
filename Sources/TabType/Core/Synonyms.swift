@@ -1,3 +1,4 @@
+import CGrammar
 import Foundation
 import NaturalLanguage
 
@@ -57,16 +58,22 @@ enum Synonyms {
         let part: NLTag
         let inflection: String
 
-        init?(_ word: String, lemma: String, tag: NLTag) {
+        init?(_ word: String, lemma: String?, tag: NLTag) {
             guard [.verb, .noun, .adjective, .adverb].contains(tag) else { return nil }
             part = tag
-            if word == lemma { inflection = "base" }
+            let inflected = lemma.map { $0 != word } ?? Self.dictionaryInflection(word, tag: tag)
+            if !inflected { inflection = "base" }
             else if tag == .noun { inflection = "plural" }
             else if tag == .verb {
                 if word.hasSuffix("ing") { inflection = "progressive" }
                 else if word.hasSuffix("s") && word != "was" { inflection = "present" }
                 else { inflection = "past" }
             } else { inflection = word.hasSuffix("est") ? "superlative" : "comparative" }
+        }
+
+        private static func dictionaryInflection(_ word: String, tag: NLTag) -> Bool {
+            guard tag == .verb || tag == .noun else { return false }
+            return Array(word.utf8).withUnsafeBufferPointer { kt_inflected($0.baseAddress, $0.count, tag == .verb) }
         }
     }
 
@@ -100,10 +107,9 @@ enum Synonyms {
             guard let tokenRange = Range(NSRange(location: start.utf16.count, length: key.utf16.count), in: sentence)
             else { return (nil, key) }
             let at = tokenRange.lowerBound
-            guard let part = tagger.tag(at: at, unit: .word, scheme: .lexicalClass).0,
-                  let lemma = tagger.tag(at: at, unit: .word, scheme: .lemma).0?.rawValue.lowercased()
-            else { return (nil, key) }
-            return (Form(key, lemma: lemma, tag: part), lemma)
+            guard let part = tagger.tag(at: at, unit: .word, scheme: .lexicalClass).0 else { return (nil, key) }
+            let lemma = tagger.tag(at: at, unit: .word, scheme: .lemma).0?.rawValue.lowercased()
+            return (Form(key, lemma: lemma, tag: part), lemma ?? key)
         }
 
         let (form, lemma) = analyze(word)

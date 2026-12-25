@@ -2,7 +2,7 @@ use harper_core::{
     Dialect, Document, IrregularVerbs,
     linting::{LintGroup, LintKind, Suggestion},
     parsers::PlainEnglish,
-    spell::FstDictionary,
+    spell::{Dictionary, FstDictionary},
 };
 use serde_json::{Value, json};
 use std::{
@@ -140,6 +140,34 @@ fn check(text: &str) -> Vec<Value> {
     results
 }
 
+/// Fallback when macOS can tag a word but has no English lemma dictionary.
+/// Use the same local dictionary as proofreading, including irregular verbs.
+fn inflected(word: &str, verb: bool) -> bool {
+    let dict = FstDictionary::curated();
+    let Some(entry) = dict.get_word_metadata_str(word) else {
+        return false;
+    };
+    if verb {
+        entry.is_verb() && !entry.is_verb_lemma()
+    } else {
+        entry.is_plural_noun_only()
+    }
+}
+
+/// # Safety
+/// The caller supplies a readable UTF-8 buffer for this call only.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kt_inflected(bytes: *const u8, count: usize, verb: bool) -> bool {
+    if bytes.is_null() || count == 0 || count > 160 {
+        return false;
+    }
+    catch_unwind(|| {
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, count) };
+        std::str::from_utf8(bytes).is_ok_and(|word| inflected(word, verb))
+    })
+    .unwrap_or(false)
+}
+
 /// # Safety
 /// The caller provides a readable UTF-8 buffer valid for this call. The returned
 /// JSON must be released exactly once with kt_free_review.
@@ -171,6 +199,16 @@ pub unsafe extern "C" fn kt_free_review(json: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grammatical_forms_without_system_lemmas() {
+        for word in ["walked", "writing", "bought", "wrote"] {
+            assert!(inflected(word, true), "{word}");
+        }
+        assert!(!inflected("buy", true));
+        assert!(inflected("vehicles", false));
+        assert!(!inflected("vehicle", false));
+    }
+
     #[test]
     fn clarity_and_alternatives() {
         let edits = check("Send an email to the team. This is sufficient enough for now.");

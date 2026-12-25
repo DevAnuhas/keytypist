@@ -78,6 +78,58 @@ private func display(_ text: String) -> String {
     text.last == " " ? String(text.dropLast()) + "␣" : text
 }
 
+struct SentenceCard: View {
+    let correction: SentenceCorrection
+    let width: CGFloat
+    let action: (ReviewPanel.Action) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private var sentence: some View {
+        var text = AttributedString(correction.text)
+        for highlight in correction.highlights {
+            guard let range = Range(highlight, in: correction.text),
+                  let start = AttributedString.Index(range.lowerBound, within: text),
+                  let end = AttributedString.Index(range.upperBound, within: text) else { continue }
+            text[start..<end].font = .system(size: 14, weight: .semibold)
+            text[start..<end].backgroundColor = Color.mint.opacity(scheme == .dark ? 0.25 : 0.22)
+        }
+        return Text(text).font(.system(size: 14)).lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ViewThatFits(in: .vertical) {
+                sentence
+                ScrollView { sentence.padding(.trailing, 8) }.frame(height: 180)
+            }
+            .frame(maxHeight: 180).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 13).padding(.vertical, 11)
+            Divider()
+            HStack(spacing: 4) {
+                Button { action(.open(0)) } label: {
+                    let count = correction.issues.count
+                    Text(count == 1 ? "Review change" : "Review \(count) changes")
+                        .padding(.horizontal, 5).frame(height: 24)
+                }.foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button { action(.applySentence) } label: {
+                    HStack(spacing: 6) {
+                        Text("Apply").fontWeight(.semibold)
+                        Text("Tab").font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.6)))
+                    }
+                    .padding(.horizontal, 9).frame(height: 24)
+                    .foregroundStyle(.white).background(acceptColor, in: RoundedRectangle(cornerRadius: 6))
+                }.accessibilityLabel("Apply sentence").help("Apply sentence  Tab")
+                IconButton(symbol: "xmark", title: "Dismiss", hint: "Dismiss  Esc") { action(.close) }
+            }
+            .font(.system(size: 12)).padding(.horizontal, 7).padding(.vertical, 6)
+        }.cardSurface(width: width)
+    }
+}
+
 struct ReviewCard: View {
     let items: [Finding]
     let index: Int
