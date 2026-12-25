@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 3.0.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v3.0.0</link><pubDate>Wed, 23 Dec 2026 17:36:21 GMT</pubDate><description sparkle:format="markdown">## English beside any language
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>KeyTypist Updates</title><link>https://github.com/DevAnuhas/keytypist</link><description>Signed KeyTypist updates</description><item><title>KeyTypist 3.1.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v3.1.0</link><pubDate>Fri, 25 Dec 2026 19:54:55 GMT</pubDate><description sparkle:format="markdown">## Sentence previews
+
+- Pause while typing to see the corrected sentence, even before you finish it with punctuation.
+- Press **Tab** to apply the highlighted fixes and wording suggestions together. Press **Esc** to keep your text.
+- Choose **Review** to check each change separately.
+
+## English fixes
+
+- KeyTypist can split a run-on sentence and add a missing article, changing “, sidebar doesn't open” to “. The sidebar doesn't open”.
+- It also catches missing spaces in lists like “dates/times,etc.”</description><sparkle:version>31</sparkle:version><sparkle:shortVersionString>3.1.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v3.1.0/KeyTypist-3.1.0-arm64.dmg" length="30006897" type="application/octet-stream" sparkle:edSignature="QT3OEPY4EaRgVq9bASibg9vb3CneHrTlgMIgsrRJ5Q5I6+zk7laZsEhFHaAYoI5e/Zmm0yGylLxUNPhm9i4VCg=="></enclosure></item><item><title>KeyTypist 3.0.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v3.0.0</link><pubDate>Wed, 23 Dec 2026 17:36:21 GMT</pubDate><description sparkle:format="markdown">## English beside any language
 
 - Get English corrections in messages that mix in another language. KeyTypist leaves the rest alone.
 - Turn on **Learn corrections I approve** in **Text Tools** to see your choices first. Undo forgets one.
@@ -53,15 +62,7 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 ## Less interruption
 
 - Click a word or press its number in the smaller suggestions strip.
-- **Fix typos automatically** is a single on/off switch again.</description><sparkle:version>22</sparkle:version><sparkle:shortVersionString>2.8.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.8.0/KeyTypist-2.8.0-arm64.dmg" length="29611330" type="application/octet-stream" sparkle:edSignature="U0COf2HXnqdyqgq3xSlM5uTV3wANWtS/pVd1yXFPDYrEL/nDLAGBFh0nES3LqnpCMNRxVGc9h6CpJHnvnRftAA=="></enclosure></item><item><title>KeyTypist 2.7.0</title><link>https://github.com/DevAnuhas/keytypist/releases/tag/v2.7.0</link><pubDate>Fri, 18 Dec 2026 08:41:41 GMT</pubDate><description sparkle:format="markdown">## Gentler autocorrect
-
-- KeyTypist checks macOS spelling and leaves names and acronyms alone.
-- Press **Backspace** right after a fix to restore your word for this session.
-
-## More control
-
-- Choose **Suggest only** in Text Tools to review changes before applying them.
-- Add words to **Never correct** on this Mac.</description><sparkle:version>21</sparkle:version><sparkle:shortVersionString>2.7.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.7.0/KeyTypist-2.7.0-arm64.dmg" length="21850879" type="application/octet-stream" sparkle:edSignature="D9fWlNz2JPF9LM/+PCuNvKUynncDdCAV0n3GbZ1RsXgod+T1dxpWpEQIoi9grJ8cfQJeIaesgP6txujzVxB+CA=="></enclosure></item></channel></rss><!-- sparkle-signatures:
-edSignature: IANEGk3Si4zRE5LpRSULAb2eIMcclvnorJgC0Eiyb0qVvtmguYqZSE9DKiY3w/nfuaS1/WpQaeb113rAIBYsBw==
-length: 10956
+- **Fix typos automatically** is a single on/off switch again.</description><sparkle:version>22</sparkle:version><sparkle:shortVersionString>2.8.0</sparkle:shortVersionString><sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="https://github.com/DevAnuhas/keytypist/releases/download/v2.8.0/KeyTypist-2.8.0-arm64.dmg" length="29611330" type="application/octet-stream" sparkle:edSignature="U0COf2HXnqdyqgq3xSlM5uTV3wANWtS/pVd1yXFPDYrEL/nDLAGBFh0nES3LqnpCMNRxVGc9h6CpJHnvnRftAA=="></enclosure></item></channel></rss><!-- sparkle-signatures:
+edSignature: WAvUIu9UFsicMYjBA5dN89O0CWll1NTgrZbJmb/pR+gHYm6sRUjN48OmN+EKZWsFcrPqS4/x3lgYOWIbJcBeBg==
+length: 11154
 -->
