@@ -1,6 +1,6 @@
 use harper_core::{
-    Dialect, Document, IrregularVerbs,
-    linting::{LintGroup, LintKind, Suggestion},
+    Dialect, Document, IrregularVerbs, Span, Token, TokenStringExt,
+    linting::{Lint, LintGroup, LintKind, Suggestion},
     parsers::PlainEnglish,
     spell::{Dictionary, FstDictionary},
 };
@@ -30,6 +30,65 @@ fn needs_participle(before: &[char]) -> bool {
     false
 }
 
+/// A report followed by a second clause with a bare count noun, as in
+/// "We tested the editor, sidebar doesn't open". Only consider the first
+/// comma. A leading condition such as "When we tested..." needs its comma.
+fn missing_article_after_comma(sentence: &[Token], source: &[char]) -> Option<Lint> {
+    let index = sentence.iter_comma_indices().next()?;
+    let mut opening = sentence[..index].iter_words();
+    let subject = opening.next()?;
+    let verb = opening.next()?;
+    if !subject.kind.is_subject_pronoun()
+        || !(verb.kind.is_verb_past_form() || verb.kind.is_verb_simple_past_form())
+        || opening.next().is_none()
+    {
+        return None;
+    }
+
+    let [comma, space, noun, rest @ ..] = &sentence[index..] else {
+        return None;
+    };
+    if !space.kind.is_space()
+        || !noun.kind.is_singular_noun()
+        || noun.kind.is_plural_noun()
+        || !noun.kind.is_countable_noun()
+        || noun.kind.is_mass_noun()
+        || noun.kind.is_pronoun()
+        || noun.kind.is_proper_noun()
+        || noun.kind.is_determiner()
+        || noun.kind.is_conjunction()
+        || noun.kind.is_adverb()
+        || !noun.get_ch(source).iter().all(char::is_ascii_lowercase)
+    {
+        return None;
+    }
+    // Harper also lists several words that stand alone as count nouns.
+    let word = noun.get_str(source);
+    if matches!(
+        word.as_str(),
+        "why" | "today" | "tomorrow" | "yesterday" | "tonight" | "mom" | "dad"
+    ) {
+        return None;
+    }
+    let mut predicate = rest.iter().filter(|t| !t.kind.is_space());
+    match predicate.next()?.get_str(source).as_str() {
+        "doesn't" | "doesn’t" => {}
+        "does" if predicate.next()?.get_str(source) == "not" => {}
+        _ => return None,
+    }
+    if !predicate.next()?.kind.is_verb_lemma() {
+        return None;
+    }
+    let fix = format!(". The {word}");
+    Some(Lint {
+        span: Span::new(comma.span.start, noun.span.end),
+        lint_kind: LintKind::Grammar,
+        suggestions: vec![Suggestion::ReplaceWith(fix.chars().collect())],
+        message: "Start a new sentence and add “The” before the noun.".into(),
+        ..Default::default()
+    })
+}
+
 fn check(text: &str) -> Vec<Value> {
     // A new group confines Harper's sentence caches to this request.
     let mut group = LintGroup::new_curated(FstDictionary::curated(), Dialect::American);
@@ -44,7 +103,16 @@ fn check(text: &str) -> Vec<Value> {
         offsets.push(offsets.last().unwrap() + ch.len_utf16());
     }
     let mut results = vec![];
-    for (rule, lints) in group.organized_lints(&doc) {
+    let mut rules = group.organized_lints(&doc);
+    for sentence in doc.iter_sentences() {
+        if let Some(lint) = missing_article_after_comma(sentence, &chars) {
+            rules
+                .entry("MissingArticleAfterComma".into())
+                .or_default()
+                .push(lint);
+        }
+    }
+    for (rule, lints) in rules {
         for lint in lints {
             use LintKind::*;
             if !matches!(
@@ -207,6 +275,42 @@ mod tests {
         assert!(!inflected("buy", true));
         assert!(inflected("vehicles", false));
         assert!(!inflected("vehicle", false));
+    }
+
+    #[test]
+    fn split_only_when_the_second_clause_needs_an_article() {
+        for text in [
+            "We tested the editor, sidebar doesn't show updates",
+            "I checked the editor, sidebar does not show updates.",
+        ] {
+            assert!(
+                check(text)
+                    .iter()
+                    .any(|e| e["original"] == ", sidebar" && e["replacement"] == ". The sidebar"),
+                "{text}"
+            );
+        }
+        for text in [
+            "When we tested the editor, sidebar doesn't show updates.",
+            "I checked the editor, sidebar and toolbar.",
+            "I checked the editor, and it doesn't show updates.",
+            "I checked the editor, it doesn't show updates.",
+            "I checked the editor, the sidebar doesn't show updates.",
+            "I checked the editor, Sidebar doesn't show updates.",
+            "I checked the editor, software doesn't show updates.",
+            "I compared the schedules, tomorrow doesn't work for me.",
+            "I checked the list, mom doesn't have a ticket.",
+            "I checked the list, why doesn't everyone have a ticket?",
+            "I checked the editor, sidebar doesn't",
+            "I checked the editor. In this version, sidebar doesn't show updates.",
+        ] {
+            assert!(
+                !check(text)
+                    .iter()
+                    .any(|e| e["rule"] == "MissingArticleAfterComma"),
+                "{text}"
+            );
+        }
     }
 
     #[test]

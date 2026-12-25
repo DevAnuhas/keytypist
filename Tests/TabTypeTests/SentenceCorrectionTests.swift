@@ -18,6 +18,31 @@ final class SentenceCorrectionTests: XCTestCase {
         }
     }
 
+    func testRunOnAndListSpacingShareOneSentenceEdit() async throws {
+        let prefix = "👋 Ready. "
+        let clause = "I compared the schedules but saw some differences between the paper and the digital calendar"
+        let input = try field(prefix + clause + ", timeline doesn’t have dates/times,etc. ")
+        let issues = await Proofreader.shared.check(input, exceptions: [])
+        let preview = try XCTUnwrap(SentenceCorrection(input, findings: issues))
+        let expected = clause + ". The timeline doesn’t have dates/times, etc."
+        XCTAssertEqual(preview.text, expected)
+        XCTAssertEqual(preview.edit.result, try field(prefix + expected + " "))
+        XCTAssertEqual(preview.highlights.map { (preview.text as NSString).substring(with: $0) }, [". The timeline", ", "])
+        let recheck = await Proofreader.shared.check(preview.edit.result, exceptions: [])
+        XCTAssertNil(SentenceCorrection(preview.edit.result, findings: recheck))
+    }
+
+    func testRunOnRespectsProtectedWordsAndCode() async throws {
+        let input = try field("We checked the report, sidebar doesn't show totals")
+        let issues = await Proofreader.shared.check(input, exceptions: [])
+        XCTAssertEqual(SentenceCorrection(input, findings: issues)?.text, "We checked the report. The sidebar doesn't show totals")
+        let protected = await Proofreader.shared.check(input, exceptions: ["sidebar"])
+        XCTAssertNil(SentenceCorrection(input, findings: protected))
+        let code = try field("We checked the report, `sidebar` doesn't show totals")
+        let masked = await Proofreader.shared.check(code, exceptions: [])
+        XCTAssertNil(SentenceCorrection(code, findings: masked))
+    }
+
     private func issue(_ original: String, _ replacement: String, in input: PickerText, category: String = "Grammar") -> Finding {
         let range = (input.value as NSString).range(of: original)
         return Finding(rule: "test", category: category, location: range.location, length: range.length,
