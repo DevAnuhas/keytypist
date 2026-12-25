@@ -3,7 +3,8 @@ import Foundation
 /// Mask tokens without shifting UTF-16 offsets. Never accept an edit across a mask.
 struct Prose {
     private static let protected = try! NSRegularExpression(
-        pattern: #"(?<!\S)--[\w-]+|(?i)\x60[^\x60]*(?:\x60|$)|(?:\w+://|www\.)[^\s]+|[\w.+-]+@[\w.-]+|\b(?:[\w-]+\.)+[a-z]{2,}\b(?:/\S*)?|[\w.]+\([^()]*\)|<[^>]*>|\{[^}]*\}|\S+[_@=\\/#$]\S*|[_@=\\/#$]\S+"#)
+        // Protect the words on either side of a slash, but leave a trailing list separator in prose.
+        pattern: #"(?<!\S)[A-Za-z]+/[A-Za-z]+(?=,etc\.?(?:\s|$))|(?<!\S)--[\w-]+|(?i)\x60[^\x60]*(?:\x60|$)|(?:\w+://|www\.)[^\s]+|[\w.+-]+@[\w.-]+|\b(?:[\w-]+\.)+[a-z]{2,}\b(?:/\S*)?|[\w.]+\([^()]*\)|<[^>]*>|\{[^}]*\}|\S+[_@=\\/#$]\S*|[_@=\\/#$]\S+"#)
     let masked: String
     let ranges: [NSRange]
 

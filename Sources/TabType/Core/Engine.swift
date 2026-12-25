@@ -614,7 +614,8 @@ final class Engine {
         pickerNotice.hide()
     }
 
-    private func pickerField(automatic: Bool, proofreading: Bool = false) -> (PickerTarget, AppPolicy)? {
+    private func pickerField(automatic: Bool, proofreading: Bool = false,
+                             readingBack edit: CheckedEdit? = nil) -> (PickerTarget, AppPolicy)? {
         guard isRunning, settings.isEnabled, !isPaused, !inlineCommand.isActive, accessibilityTrusted(),
               !automatic || !(PowerMonitor.shared.onBattery && settings.batteryOnDemandOnly),
               let front = NSWorkspace.shared.frontmostApplication, let bid = front.bundleIdentifier,
@@ -639,7 +640,9 @@ final class Engine {
               let value = AccessibilityBridge.stringValue(of: element),
               !proofreading || value.utf16.count <= 65536,
               let input = PickerText(value, range: range),
-              policy.allowsMidLine || input.after.isEmpty || !input.selected.isEmpty,
+              // An end-of-field approval can temporarily leave the caret inside the
+              // sentence. Only its exact insertion endpoint may pass for restoration.
+              policy.allowsMidLine || input.after.isEmpty || !input.selected.isEmpty || edit?.readback(input) == .restoreCaret,
               !policy.terminalAgentOnly || TerminalPrompt.input(before: input.before) != nil else { return nil }
         return (PickerTarget(pid: pid, element: element, window: window, page: page, input: input), policy)
     }
@@ -917,7 +920,7 @@ final class Engine {
                 guard !self.protectsSpelling(prefix, partial: true),
                       let edit = word.prefixEdit(in: now.input) else { return }
                 self.applyReview(edit, to: now, automatic: automatic, revision: revision, recheck: false,
-                                 learning: LearnedCorrection(original: prefix, replacement: word.title))
+                                 learning: [LearnedCorrection(original: prefix, replacement: word.title)].compactMap { $0 })
                 return
             }
             // A pick is one transaction. Never queue a delayed second paste
@@ -1217,7 +1220,7 @@ final class Engine {
             let key = KeyBinding(keyCode: Int(keyCode), flags: flags)
             if review.bindings[key] != nil {
                 lastPickerPress = PickerPress(binding: key, handledAt: DispatchTime.now().uptimeNanoseconds)
-                if review.handle(key) { return .swallow }
+                return review.handle(key) ? .swallow : .passthrough
             }
         }
         cancelReview()
@@ -1238,7 +1241,9 @@ final class Engine {
             // Forget at once. Keeping a correction the writer took back is worse
             // than asking for it again.
             lastLearned = nil
-            if ProcessInfo.processInfo.systemUptime - learned.time <= 60 { settings.reversed(learned.word) }
+            if ProcessInfo.processInfo.systemUptime - learned.time <= 60 {
+                for word in learned.words { settings.reversed(word) }
+            }
         }
         if undone, let undo = undoable, ProcessInfo.processInfo.systemUptime - undo.time <= 5 {
             let revision = privacyRevision
@@ -1873,20 +1878,22 @@ final class Engine {
             guard !Task.isCancelled, self.privacyRevision == revision,
                   self.permitsReview(of: target, automatic: automatic),
                   self.pickerField(automatic: automatic, proofreading: true)?.0 == target else { return }
-            let candidates = findings.filter { issue in
-                guard automatic else { return true }
-                if NSMaxRange(issue.range) == target.input.range.location,
-                   target.input.before.last?.isLetter == true { return false }
-                return !self.ignoredIssues.contains(issue.dismissalKey)
-            }
+            let candidates = findings.filter { !automatic || !self.ignoredIssues.contains($0.dismissalKey) }
+            // A sentence approval includes wording and native-marked errors too. Only the
+            // passive underlines deduplicate marks and limit the number shown for Casual.
+            let preview = automatic && !policy.disableTabKey
+                ? SentenceCorrection(target.input, findings: candidates) : nil
             func visibleIssues() -> [Finding] {
                 guard automatic else { return candidates }
-                let visible = NativeProofreading.visible(candidates, in: target.input.value, automatic: true) { range in
+                let finished = candidates.filter {
+                    NSMaxRange($0.range) != target.input.range.location || target.input.before.last?.isLetter != true
+                }
+                let visible = NativeProofreading.visible(finished, in: target.input.value, automatic: true) { range in
                     AccessibilityBridge.attributedString(of: field, range: range)
                 }
                 return goal?.passive(visible) ?? visible
             }
-            var items = visibleIssues()
+            var items = preview?.issues ?? visibleIssues()
             guard !items.isEmpty || !automatic else { return }
             if !items.isEmpty, previous == nil { Statistics.shared.count(.offered, by: items.count) }
             let frame = AccessibilityBridge.elementFrame(of: field)
@@ -1894,7 +1901,7 @@ final class Engine {
             self.technicalReview = goal == .technical
             let start = items.firstIndex { $0.location >= resumeAt } ?? 0
             self.presentReview(items, target: target, index: automatic ? nil : start,
-                               automatic: automatic, revision: revision)
+                               automatic: automatic, revision: revision, correction: preview)
             // Some editors mutate the value or move the window without AX notifications.
             var checkLateMarks = automatic
             while self.review.visible {
@@ -1923,7 +1930,7 @@ final class Engine {
 
     private func presentReview(_ items: [Finding], target: PickerTarget, index: Int?,
                                automatic: Bool, revision: PrivacyRevision, mode: ReviewPanel.Mode = .card,
-                               paragraph: Bool = false) {
+                               paragraph: Bool = false, correction: SentenceCorrection? = nil) {
         rewriteTask?.cancel()
         rewriteTask = nil
         let item = index.flatMap { items.indices.contains($0) ? items[$0] : nil }
@@ -1936,17 +1943,22 @@ final class Engine {
         let source = paragraph || sentence == nil ? full : sentence
         let page: ReviewPanel.Mode = items.isEmpty && source != nil && mode == .card ? .styles : mode
         let selected = items.isEmpty && source == nil ? nil : index
-        if selected != nil { clearSuggestion() }
+        if selected != nil || correction != nil { clearSuggestion() }
         let models = router.llama.models
         review.show(items, at: selected, field: target.element, mode: page, source: source,
                     input: target.input, document: document, technical: technicalReview, modelReady: models.isLoaded,
-                    canSwitch: sentence != nil && full != nil) { [weak self] action in
-            guard let self else { return }
+                    canSwitch: sentence != nil && full != nil, correction: correction, validate: { [weak self] in
+            guard let self else { return false }
             guard self.privacyRevision == revision,
-                  self.pickerField(automatic: automatic, proofreading: true)?.0 == target else {
+                  let (current, policy) = self.pickerField(automatic: automatic, proofreading: true),
+                  current == target, current.input.value.utf16.elementsEqual(target.input.value.utf16),
+                  correction == nil || (self.settings.proofreadAfterPause && !policy.disableTabKey) else {
                 self.cancelReview()
-                return
+                return false
             }
+            return true
+        }) { [weak self] action in
+            guard let self else { return }
             @MainActor func show(_ next: ReviewPanel.Mode) {
                 self.presentReview(items, target: target, index: index, automatic: automatic,
                                    revision: revision, mode: next, paragraph: paragraph)
@@ -2015,6 +2027,10 @@ final class Engine {
                     self.presentReview(items, target: target, index: index, automatic: automatic,
                                        revision: revision, mode: next, paragraph: paragraph)
                 }
+            case .applySentence:
+                guard let correction else { return }
+                self.applyReview(correction.edit, to: target, automatic: true, revision: revision, recheck: false,
+                                 learning: correction.issues.compactMap { $0.learnable(0) })
             case .applyRewrite:
                 guard case .preview(_, let proposal) = page,
                       let edit = source?.edit(in: target.input, proposal: proposal) else { return }
@@ -2022,7 +2038,7 @@ final class Engine {
             case .apply(let option):
                 guard let item, let edit = CheckedEdit(input: target.input, finding: item, option: option) else { return }
                 self.applyReview(edit, to: target, automatic: automatic, revision: revision, recheck: items.count > 1,
-                                 learning: item.learnable(option))
+                                 learning: [item.learnable(option)].compactMap { $0 })
             }
         }
         refreshHotKeys()
@@ -2030,7 +2046,7 @@ final class Engine {
 
     private func applyReview(_ edit: CheckedEdit, to target: PickerTarget, automatic: Bool,
                              revision: PrivacyRevision, recheck: Bool, rewrite: Bool = false,
-                             learning: LearnedCorrection? = nil) {
+                             learning: [LearnedCorrection] = []) {
         var session = document
         session?.adjust(after: edit)
         cancelReview()
@@ -2043,15 +2059,15 @@ final class Engine {
             guard let self else { return }
             let success = await edit.apply(to: target) {
                 guard self.privacyRevision == revision,
-                      let current = self.pickerField(automatic: automatic, proofreading: true)?.0,
+                      let current = self.pickerField(automatic: automatic, proofreading: true, readingBack: edit)?.0,
                       current.sameDestination(as: target) else { return nil }
                 return current.input
             }
             guard !Task.isCancelled, success else { return }
             Statistics.shared.count(rewrite ? .rewritten : .corrected)
-            if let learning {
-                self.settings.approved(learning)
-                self.lastLearned = (learning.original, ProcessInfo.processInfo.systemUptime)
+            if self.settings.learnCorrections, !learning.isEmpty {
+                for choice in learning { self.settings.approved(choice) }
+                self.lastLearned = (learning.map(\.original), ProcessInfo.processInfo.systemUptime)
             }
             self.reviewUndo = (target, edit, self.privacyRevision, ProcessInfo.processInfo.systemUptime)
             self.undoExpiry = Task { [weak self] in
@@ -2081,7 +2097,7 @@ final class Engine {
     private var reviewUndo: (target: PickerTarget, edit: CheckedEdit, revision: PrivacyRevision, time: TimeInterval)?
     /// Outlives a click, unlike `reviewUndo`. Typing ends it, because Undo then
     /// belongs to the new text.
-    private var lastLearned: (word: String, time: TimeInterval)?
+    private var lastLearned: (words: [String], time: TimeInterval)?
     private var spellingUndo: PendingSpelling?
     private var rejectedSpellings = Set<String>()
     private var spellingSettings: AnyCancellable?

@@ -5,7 +5,7 @@ import TabTypeKit
 /// Nonactivating panels leave keyboard focus and undo ownership with the editor.
 @MainActor final class ReviewPanel {
     enum Action: Equatable {
-        case open(Int), apply(Int), ignore, protect, details, overview, close
+        case open(Int), apply(Int), applySentence, ignore, protect, details, overview, close
         case styles, switchScope, rewrite(RewriteStyle), applyRewrite
     }
 
@@ -21,8 +21,10 @@ import TabTypeKit
         }
     }
 
-    /// Only an explicitly opened card owns keys. Return and digits always
-    /// belong to the editor. Never use the observation tap to accept an edit.
+    /// A visible sentence preview takes only these keys. Return and digits stay in the editor.
+    static let sentenceKeys: [KeyBinding: Action] = [.tab: .applySentence, .escape: .close]
+
+    /// The other shortcuts are reserved for explicitly opened cards.
     static func shortcuts(index: Int, total: Int, canProtect: Bool, choices: Int = 1,
                           mode: Mode = .card, canRewrite: Bool = true, canSwitch: Bool = false, selection: Bool = false) -> [KeyBinding: Action] {
         var keys: [KeyBinding: Action] = [.escape: .close]
@@ -53,11 +55,10 @@ import TabTypeKit
     }
 
     private(set) var bindings: [KeyBinding: Action] = [:]
-    private var perform: ((Action) -> Void)?
+    private var perform: ((Action) -> Bool)?
     func handle(_ key: KeyBinding) -> Bool {
         guard let action = bindings[key], let perform else { return false }
-        perform(action)
-        return true
+        return perform(action)
     }
 
     private var windows: [NSPanel] = []
@@ -76,8 +77,15 @@ import TabTypeKit
               mode: Mode = .card, source: RewriteSource? = nil, input: PickerText,
               document: DocumentReview? = nil, technical: Bool = false,
               modelReady: Bool = false, canSwitch: Bool = false,
-              action: @escaping (Action) -> Void) {
+              correction: SentenceCorrection? = nil, validate: @escaping () -> Bool,
+              onAction: @escaping (Action) -> Void) {
         hide()
+        func send(_ event: Action) -> Bool {
+            guard validate() else { return false }
+            onAction(event)
+            return true
+        }
+        let action: (Action) -> Void = { _ = send($0) }
         let frame = AccessibilityBridge.elementFrame(of: field)
         let caret = AccessibilityBridge.caretRect(of: field)
         func bounds(_ item: Finding) -> CGRect? {
@@ -86,6 +94,20 @@ import TabTypeKit
                   frame?.insetBy(dx: -3, dy: -3).contains(rect) == true,
                   caret.map({ rect.height < 1.6 * $0.height || $0.height < 7 }) ?? true else { return nil }
             return rect
+        }
+
+        if let correction, let rect = caret ?? frame {
+            let width = min(370, max(270, frame?.width ?? 370))
+            let card = SentenceCard(correction: correction, width: width, action: action)
+            if let panel = SuggestionWindow.make(card, by: rect) {
+                // A fading preview would still offer Tab after the shortcut has been released.
+                panel.animationBehavior = .none
+                windows.append(panel)
+                expanded = true
+                perform = send
+                bindings = Self.sentenceKeys
+                return
+            }
         }
 
         if let index {
@@ -105,7 +127,7 @@ import TabTypeKit
             } else { return }
             expanded = visible
             if expanded {
-                perform = action
+                perform = send
                 bindings = Self.shortcuts(index: index, total: findings.count, canProtect: item?.exception != nil,
                                           choices: item?.choices.count ?? 0, mode: mode,
                                           canRewrite: source != nil && modelReady, canSwitch: canSwitch,

@@ -67,7 +67,7 @@ struct RewriteSource {
         self.wholeParagraph = wholeParagraph
     }
 
-    private static func sentences(_ value: String) -> [NSRange] {
+    static func sentences(_ value: String) -> [NSRange] {
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = value
         return tokenizer.tokens(for: value.startIndex..<value.endIndex).compactMap { span in

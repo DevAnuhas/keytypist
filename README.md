@@ -33,9 +33,9 @@ Press **⌃⌥P** to review the English paragraph at the caret. Red marks correc
 
 Rewrites use the local model selected in KeyTypist and only run on request. Choose **Paragraph** or press **⌃⌥⇧R** in Rewrite to compare a short paragraph with its revision. Red highlights removals and green highlights additions. KeyTypist checks each sentence separately and leaves unsupported edits unchanged. The limit is five sentences, 240 UTF-16 units per sentence and 600 in total. Rewrites skip passages containing protected tokens. Results can change meaning or be unavailable. Other proofreading features work without a model.
 
-KeyTypist underlines issues after a pause by default. Click an underline to review it. For manual checks only, turn off **Settings → Text Tools → Underline issues after a pause**. Your choice is saved on this Mac.
+Pause while typing to preview the corrected sentence, even without ending punctuation. **Tab** applies all highlighted changes together, including wording and style. **Esc** dismisses the preview. Choose **Review** to check changes one at a time. The preview uses local proofreading and works without a model. It respects **Disable Tab key** in Apps.
 
-If an editor reports a visible spelling or grammar mark over the same text, KeyTypist skips that automatic warning. Some editors keep their marks private, so you may still see both. Press **⌃⌥P** to review all KeyTypist suggestions, including those the editor already marked.
+For manual checks only, turn off **Settings → Text Tools → Review after a typing pause**. This uses your existing underline preference. Sentences longer than 600 UTF-16 units fall back to individual issues. Click an underline to review it. KeyTypist avoids duplicating underlines reported by the editor, but includes those issues in the sentence preview and **⌃⌥P**.
 
 When the editor cannot position an underline reliably, look for a small review button near the field. These checks run on your Mac using [Harper](https://github.com/Automattic/harper) and local spelling tools. **Fix typos automatically** is a separate switch.
 
